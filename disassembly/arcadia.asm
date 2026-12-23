@@ -1,4 +1,4 @@
-; ARCADIA - VIC-20 (unexpanded), Imagine Software, 1982, by D.H.L.
+; ARCADIA - VIC-20 (unexpanded), Imagine Software, 1982, by David H. Lawson ("D.H.L.")
 ; Annotated disassembly of the UNPACKED game, $1000-$1FFF.
 ;
 ; The distributed Arcadia.prg is a compressed copy of this image; see
@@ -1462,7 +1462,8 @@ L_17F2
         jmp wrap_cell                   ; $17F7
 
 ;------------------------------------------------------------------------------
-; WAVE 7 AI ("rings"): hold a direction for 1-8 steps, then turn 90 degrees right.
+; WAVE 7 AI ("rings"): hold a direction for 0-7 steps, then turn 90 degrees right.
+; The step on which it turns uses the random count as its direction (a slip?).
 ;------------------------------------------------------------------------------
 ai_spiral
         dec AL_CNT,x                    ; $17FA
@@ -1479,7 +1480,7 @@ L_1805
         and #$07                        ; $1813
         sta AL_CNT,x                    ; $1815
         inc AL_CNT,x                    ; $1818
-        jmp step_dir                    ; $181B
+        jmp step_dir                    ; $181B  A is still the random count, not AL_DIR
 
 ;------------------------------------------------------------------------------
 ; WAVE 8 AI ("arches"): wander sideways until above the ship, then dive 1-16 rows.

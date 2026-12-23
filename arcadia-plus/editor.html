@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcadia alien editor</title>
+<style>
+:root{--bg:#1b1c20;--panel:#25272c;--line:#3b3e46;--text:#e8e6e1;--dim:#a5a6ab;--accent:#64c8d7;--bad:#ff9384}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+button,select{font:inherit;color:inherit;background:#30333a;border:1px solid var(--line);border-radius:4px;padding:5px 10px;cursor:pointer}
+button:hover:not(:disabled),select:hover{border-color:var(--dim)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[aria-pressed=true],[aria-current=true]{border-color:var(--accent)!important;background:#24414a}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0 auto 0 0;font-weight:600}
+h2{font-size:13px;margin:0 0 8px;font-weight:600}
+.primary{background:#1f6876;border-color:#3490a0}
+#status{display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:space-between;padding:6px 16px;min-height:33px;color:var(--dim);border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#msg{color:var(--text)}#msg.bad,.err{color:var(--bad)}
+#gate{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.6)}
+#gate[hidden]{display:none}
+#gate .card{width:430px;padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+#gate h2{font-size:15px}
+main{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;gap:16px;padding:16px;align-items:start}
+#list{display:flex;flex-direction:column;gap:4px}
+#list button{display:grid;grid-template-columns:22px 56px 1fr;align-items:center;gap:6px;text-align:left;padding:4px 8px;min-height:42px}
+#list button{position:relative;user-select:none}
+#list.dragging{user-select:none}#list.dragging button{cursor:grabbing}
+#list.moving button{transition:transform .16s ease-out}
+#list button.held{z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.55);border-color:var(--accent)}
+#list.dragging button.held{transition:none}
+@media(prefers-reduced-motion:reduce){#list.moving button{transition:none}}
+#list canvas{justify-self:center}
+#list .n{color:var(--dim);text-align:right}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px}
+.panel+.panel{margin-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.row:last-child{margin-bottom:0}
+.scroll{overflow:auto}
+#grid{display:block;cursor:crosshair;touch-action:none}
+.sw{display:flex;align-items:center;gap:7px}
+.sw i{width:18px;height:18px;border:1px solid #777;border-radius:2px;display:inline-block}
+#frames button{padding:6px;display:flex;flex-direction:column;align-items:center;gap:4px}
+dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:9px 8px;margin:0;align-items:center}
+dt{color:var(--dim)}dd,dd.row{margin:0}#bombs,#count{max-width:100%}
+.note{color:var(--dim);font-size:13px;margin:10px 0 0}
+canvas{image-rendering:pixelated;background:#000}
+#view{max-width:100%}
+@media(max-width:1000px){main{grid-template-columns:150px minmax(0,1fr)}#side{grid-column:1/-1}}
+@media(max-width:620px){main{grid-template-columns:minmax(0,1fr)}#list{flex-direction:row;overflow:auto}#list button{flex:none;grid-template-columns:auto 56px auto}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Arcadia alien editor</h1>
+  <button id="undo" title="Ctrl+Z">Undo</button>
+  <button id="redo" title="Ctrl+Y">Redo</button>
+  <button id="reload">Reload</button>
+  <button id="folder">Folder…</button>
+  <button id="save" class="primary" title="Ctrl+S">Save</button>
+</header>
+<div id="status"><span id="msg" role="status"></span><span id="where"></span></div>
+<input type="file" id="jsonFile" accept=".json" hidden>
+<div id="gate" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <h2 id="gateTitle">Open the arcadia-plus folder</h2>
+    <p id="gateText"></p>
+    <p id="gateErr" class="err" role="alert"></p>
+    <div class="row"><button id="gateOk" class="primary"></button><button id="gateLater">Not now</button></div>
+  </div>
+</div>
+<main>
+  <nav id="list" aria-label="Aliens"></nav>
+  <section>
+    <div class="panel">
+      <div class="row" id="colours" role="group" aria-label="Drawing colour"></div>
+      <div class="scroll"><canvas id="grid" aria-label="Pixel grid. Draw with the mouse."></canvas></div>
+      <p class="note" id="hint"></p>
+    </div>
+    <div class="panel">
+      <div class="row" id="frames" role="group" aria-label="Animation frames"></div>
+      <div class="row">
+        <button data-op="copy" title="Ctrl+C">Copy frame</button>
+        <button data-op="paste" title="Ctrl+V">Paste frame</button>
+        <button data-op="fliph">Flip left-right</button>
+        <button data-op="flipv">Flip top-bottom</button>
+        <button data-op="left" aria-label="Shift left" title="Arrow keys">←</button>
+        <button data-op="right" aria-label="Shift right">→</button>
+        <button data-op="up" aria-label="Shift up">↑</button>
+        <button data-op="down" aria-label="Shift down">↓</button>
+        <button data-op="clear">Clear frame</button>
+      </div>
+    </div>
+  </section>
+  <aside id="side">
+    <div class="panel">
+      <h2 id="name"></h2>
+      <dl>
+        <dt>Width</dt><dd class="row" data-set="width"></dd>
+        <dt>Height</dt><dd class="row" data-set="height"></dd>
+        <dt>Frames</dt><dd class="row" data-set="frames"></dd>
+        <dt><label for="count">Aliens in wave</label></dt><dd><select id="count"></select></dd>
+        <dt><label for="multi">Multicolour</label></dt><dd><input type="checkbox" id="multi"></dd>
+        <dt><label for="bombs" title="Chance of dropping a bomb each time an alien moves">Bombs in round 1</label></dt><dd><select id="bombs"></select></dd>
+      </dl>
+      <p class="note">Each round (all 13 levels) goes up a step: none, 1 in 128, 64, 32.</p>
+      <p class="note" id="budget"></p>
+    </div>
+    <div class="panel">
+      <h2>In the game</h2>
+      <canvas id="view" aria-label="Animated preview in the four game colours"></canvas>
+      <p class="note"><label><input type="checkbox" id="tv" checked> TV-shaped (wide) pixels</label></p>
+    </div>
+  </aside>
+</main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const PAL={black:"#000000",red:"#a8322a",orange:"#af6e28",cyan:"#64c8d7",purple:"#aa46b4",green:"#50af46",blue:"#3c32b4"};
+const ALIEN=["cyan","purple","green","blue"];           // each alien gets one of these at random
+const HIRES=".#", MULTI=".r#o", LIMIT=8;
+// the aliens before any editing, shown until a file is loaded
+const ORIGINAL={"format":1,"aliens":[
+{"id":"dart","name":"Darts","level":1,"width":16,"height":8,"multicolour":true,"bombs":32,"count":12,"frames":[[".......r","..r...ro",".ro..ro.","######..",".ro..ro.","..r...ro",".......r","........"],[".....r..","....ro..","...ro...","########","...ro...","....ro..",".....r..","........"]]},
+{"id":"butterfly","name":"Butterflies","level":2,"width":8,"height":8,"multicolour":false,"bombs":32,"count":12,"frames":[["##.....#","###....#",".###..##",".####.#.",".####.#.",".###..##","###....#","##.....#"],["#......#","##....##","###..##.",".###.##.",".###.##.","###..##.","##....##","#......#"],["#......#","##....##",".##..###",".##.###.",".##.###.",".##..###","##....##","#......#"],["#.....##","#....###","##..###.",".#.####.",".#.####.","##..###.","#....###","#.....##"]]},
+{"id":"crawler","name":"Crawlers","level":3,"width":8,"height":8,"multicolour":false,"bombs":32,"count":12,"frames":[["..###...","#.#.#.#.","#.#.#.#.","..###...","...#....","..#.#...","##...##.","##...##."],["...#....","#.#.#.#.","#.#.#.#.","...#....","...#....","...#....","..###...","..###..."]]},
+{"id":"bird","name":"Birds","level":4,"width":16,"height":8,"multicolour":false,"bombs":32,"count":12,"frames":[["..#..........#..","..##........##..","...###....###...",".....######.....",".......##.......",".......##.......","................","................"],["................","................",".###........###.","...##########...",".......##.......",".......##.......","................","................"],["................","................","....##....##....","...##########...","..##...##...##..",".##..........##.","................","................"],["................","................","................","......####......","....########....","...##..##..##...","..##........##..",".##..........##."]]},
+{"id":"block","name":"Blocks","level":5,"width":8,"height":8,"multicolour":true,"bombs":32,"count":12,"frames":[["#..#","#..#",".oo.",".rr.",".oo.",".rr.","#..#","#..#"],["....","....",".rr.",".oo.",".rr.",".oo.","....","...."],[".##.",".##.","#oo#","#rr#","#oo#","#rr#",".##.",".##."],["....","....",".rr.",".oo.",".rr.",".oo.","....","...."]]},
+{"id":"square","name":"Squares","level":6,"width":8,"height":8,"multicolour":false,"bombs":32,"count":12,"frames":[["....####","....#..#","....#..#","...##..#","...#####","........","........","........"],["........","........","........","...##...","...#####","...#...#","...#...#","...#####"],["........","........","........","#####...","#..##...","#..#....","#..#....","####...."],["#####...","#...#...","#...#...","#####...","...##...","........","........","........"]]},
+{"id":"ring","name":"Rings","level":7,"width":8,"height":8,"multicolour":false,"bombs":32,"count":12,"frames":[[".######.","#......#","#......#","#......#","#......#","#......#","#......#",".######."],["..####..",".#....#.","#......#","#......#","#......#","#......#",".#....#.","..####.."],["........","...##...","..#..#..",".#....#.",".#....#.","..#..#..","...##...","........"],["........","........","........","...##...","...##...","........","........","........"]]},
+{"id":"arch","name":"Arches","level":8,"width":16,"height":8,"multicolour":true,"bombs":32,"count":12,"frames":[["...##...","..#..#..",".rrrrrr.",".oo..oo.","rr....rr","oo....oo","#......#","#......#"],["...##...","..#..#..",".rrrrrr.",".oo..oo.","rr....rr","oo....oo","#......#","##.....#"]]},
+{"id":"pin","name":"Pins","level":9,"width":8,"height":16,"multicolour":false,"bombs":0,"count":12,"frames":[["..####..",".######.",".##..##.",".##..##.",".######.","..####..","...##...","...##...","...##...","...##...","...##...","...##...","...##...","...##...","...#....","...#...."],["..####..",".######.",".######.",".######.",".######.","..####..","...##...","...##...","...##...","...##...","...##...","...##...","...##...","...##...","....#...","....#..."]]},
+{"id":"lander","name":"Lunar landers","level":10,"width":16,"height":16,"multicolour":false,"bombs":32,"count":12,"frames":[["......####......","....########....","...##..##..##...","...##..##..##...","...##########...","....########....","..############..","..############..","..############..",".#..########..#.",".#....####....#.","#....######....#","#.....#..#.....#","#..............#","###..........###","................"],["......####......","....########....","...##..##..##...","...##..##..##...","...##########...","....########....","..############..","..############..","..############..",".#..########..#.",".#....####....#.","#....######....#","#.....####.....#","#......##......#","###...####...###",".......##......."]]},
+{"id":"capsule","name":"Capsules","level":11,"width":16,"height":16,"multicolour":false,"bombs":0,"count":12,"frames":[[".......##.......","......####......","......#..#......",".....##..##.....",".....######.....","....########....","....##.##.##....","...###.##.###...","...##########...","..############..","..##.######.##..",".##############.",".##############.","################",".##############.","....#..##..#...."]]},
+{"id":"circle","name":"Circles","level":12,"width":16,"height":16,"multicolour":false,"bombs":0,"count":12,"frames":[[".....######.....","...##########...","..####....####..",".###........###.",".##..........##.","###..........###","##............##","##............##","##............##","##............##","###..........###",".##..........##.",".###........###.","..####....####..","...##########...",".....######....."],["................","................",".....######.....","....########....","...###....###...","..###......###..","..##........##..","..##...##...##..","..##...##...##..","..##........##..","..###......###..","...###....###...","....########....",".....######.....","................","................"]]},
+{"id":"squid","name":"Squid","level":13,"width":16,"height":16,"multicolour":false,"bombs":32,"count":12,"frames":[[".....######.....","...##########...","..############..",".##############.",".###..####..###.",".###..####..###.",".##############.","..############..","...##########...","..##.##..##.##..",".##..##..##..##.",".#..##....##..#.",".##.#......#.##.","..#.##....##.#..",".##..#....#..##.",".....#....#....."],[".....######.....","...##########...","..############..",".##############.",".###..####..###.",".###..####..###.",".##############.","..############..","...##########...","...##.####.##...","..##..#..#..##..","..#..##..##..#..","..##.#....#.##..","...#.##..##.#...","..##..#..#..##..","..#..........#.."]]}]};
+let doc=JSON.parse(JSON.stringify(ORIGINAL)),sel=8,fr=0,ink=1,undo=[],redo=[],clip=null;
+const original=id=>ORIGINAL.aliens.find(a=>a.id===id);
+const cur=()=>doc.aliens[sel], clone=x=>JSON.parse(JSON.stringify(x));
+const need=(a,w=a.width,h=a.height)=>w*h/64;             // characters per frame
+const maxFrames=(w,h)=>Math.min(4,LIMIT/(w*h/64));
+const aspect=()=>$("#tv").checked?5/3:1;
+
+function say(t,bad){const s=$("#msg");s.textContent=t;s.className=bad?"bad":""}
+function snap(){return{aliens:JSON.stringify(doc.aliens),sel,fr}}
+function change(fn){undo.push(snap());if(undo.length>300)undo.shift();redo=[];fn();touched()}
+function step(from,to){if(!from.length)return;to.push(snap());const s=from.pop();doc.aliens=JSON.parse(s.aliens);sel=s.sel;fr=s.fr;touched()}
+
+function colourOf(a,ch,own){
+  if(ch===".")return PAL.black;
+  return a.multicolour?{r:PAL.red,"#":own,o:PAL.orange}[ch]:own;
+}
+function paint(ctx,a,f,x,y,sx,sy,own){                   // sx, sy = size of one game pixel
+  const px=a.multicolour?sx*2:sx;
+  f.forEach((r,j)=>{for(let i=0;i<r.length;i++)if(r[i]!=="."){
+    ctx.fillStyle=colourOf(a,r[i],own);
+    const x0=Math.round(x+i*px),x1=Math.round(x+(i+1)*px);
+    ctx.fillRect(x0,Math.round(y+j*sy),x1-x0,sy)}});
+}
+
+let cell={w:1,h:1};
+function drawGrid(){
+  const a=cur(),c=$("#grid"),f=a.frames[fr],room=c.parentElement.clientWidth||400;
+  const s=Math.max(10,Math.floor(Math.min(room/(16*aspect()),26)));
+  const sx=Math.round(s*aspect());
+  cell={w:a.multicolour?sx*2:sx,h:s};
+  c.width=a.width*sx+1;c.height=a.height*s+1;
+  const g=c.getContext("2d");g.fillStyle="#000";g.fillRect(0,0,c.width,c.height);
+  paint(g,a,f,0,0,sx,s,PAL.cyan);
+  for(let i=0;i<=f[0].length;i++){const edge=i*cell.w%(8*sx)===0;g.fillStyle=edge?"#8a8d96":"#34363c";g.fillRect(i*cell.w,0,1,c.height)}
+  for(let j=0;j<=a.height;j++){g.fillStyle=j%8===0?"#8a8d96":"#34363c";g.fillRect(0,j*s,c.width,1)}
+}
+
+function tick(){                                         // 8 game frames per animation step, as in the game
+  {
+    const t=Math.floor(performance.now()/1000*68.7/8);
+    $$("#list canvas").forEach((c,i)=>{const a=doc.aliens[i],g=c.getContext("2d");
+      g.fillStyle="#000";g.fillRect(0,0,c.width,c.height);
+      paint(g,a,a.frames[t%a.frames.length],(c.width-a.width*3)/2,(c.height-a.height*2)/2,3,2,PAL[ALIEN[i%4]])});
+    const a=cur(),c=$("#view"),k=2,sx=k*aspect(),b=10,W=Math.round(16*8*sx)>260?260/(128*aspect()):k;
+    const px=W*aspect(),w=Math.round(128*px)+2*b,h=Math.round(80*W)+2*b;
+    if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+    const g=c.getContext("2d");g.fillStyle=PAL.red;g.fillRect(0,0,w,h);g.fillStyle="#000";g.fillRect(b,b,w-2*b,h-2*b);
+    for(let i=0;i<a.count;i++){
+      const col=1+i%4*4,row=1+Math.floor(i/4)*3;
+      paintSmall(g,a,a.frames[(t+i)%a.frames.length],b+col*8*px,b+row*8*W,px,W,PAL[ALIEN[(i+Math.floor(i/4))%4]]);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+function paintSmall(g,a,f,x,y,sx,sy,own){               // whole-pixel edges at fractional scale
+  const px=a.multicolour?sx*2:sx;
+  f.forEach((r,j)=>{for(let i=0;i<r.length;i++)if(r[i]!=="."){
+    g.fillStyle=colourOf(a,r[i],own);
+    const x0=Math.round(x+i*px),x1=Math.round(x+(i+1)*px),y0=Math.round(y+j*sy),y1=Math.round(y+(j+1)*sy);
+    g.fillRect(x0,y0,x1-x0,y1-y0)}});
+}
+
+function choices(name,vals,now,ok){
+  const box=$(`[data-set=${name}]`);box.replaceChildren(...vals.map(v=>{
+    const b=document.createElement("button");b.textContent=v;b.setAttribute("aria-pressed",v===now);
+    b.disabled=!ok(v);if(b.disabled)b.title="Too big for "+LIMIT+" characters";
+    b.onclick=()=>setShape(name,v);return b}));
+}
+function setShape(name,v){
+  const a=cur();if((name==="frames"?a.frames.length:a[name])===v)return;
+  change(()=>{
+    if(name==="frames"){while(a.frames.length>v)a.frames.pop();while(a.frames.length<v)a.frames.push(clone(a.frames[a.frames.length-1]))}
+    else{
+      const w=name==="width"?v:a.width,h=name==="height"?v:a.height,cols=a.multicolour?w/2:w;
+      a.frames=a.frames.map(f=>Array.from({length:h},(_,j)=>(f[j]||"").slice(0,cols).padEnd(cols,".")));
+      a.width=w;a.height=h;
+      const m=maxFrames(w,h);
+      if(a.frames.length>m){a.frames.length=m;say(`${a.name}: only ${m} frame${m>1?"s":""} fit at ${w} × ${h}, so the last ones were removed. Undo brings them back.`)}
+    }
+    fr=Math.min(fr,a.frames.length-1);
+  });
+}
+function setMulti(on){change(()=>{const a=cur();a.multicolour=on;
+  a.frames=a.frames.map(f=>f.map(r=>on?r.match(/../g).map(p=>p===".."?".":"#").join(""):[...r].map(c=>c==="."?"..":"##").join("")));ink=on?2:1})}
+
+function refresh(){
+  const a=cur(),set=a.multicolour?MULTI:HIRES;ink=Math.min(ink,set.length-1);
+  $$("#list button").forEach((b,i)=>{b.setAttribute("aria-current",i===sel);b.lastChild.textContent=doc.aliens[i].name});
+  $("#count").value=a.count;
+  $("#name").textContent=`${a.name} (level ${a.level})`;
+  const names=a.multicolour?["Black","Red","Alien colour","Orange"]:["Black","Alien colour"];
+  $("#colours").replaceChildren(...names.map((n,i)=>{const b=document.createElement("button");b.className="sw";
+    b.setAttribute("aria-pressed",i===ink);b.title="Key "+(i+1);
+    const s=document.createElement("i");s.style.background=colourOf(a,set[i],PAL.cyan);b.append(s,n);b.onclick=()=>{ink=i;refresh()};return b}));
+  $("#hint").textContent=`Drag to draw, right-drag to erase. Bright lines mark 8 × 8 characters.${a.multicolour?" Multicolour pixels are twice as wide.":""}`;
+  $("#frames").replaceChildren(...a.frames.map((f,i)=>{const b=document.createElement("button"),c=document.createElement("canvas");
+    c.width=a.width*5;c.height=a.height*3;paint(c.getContext("2d"),a,f,0,0,5,3,PAL.cyan);
+    b.append(c,"Frame "+(i+1));b.setAttribute("aria-pressed",i===fr);b.onclick=()=>{fr=i;refresh()};return b}));
+  choices("width",[8,16],a.width,()=>true);choices("height",[8,16],a.height,()=>true);
+  choices("frames",[1,2,4],a.frames.length,v=>v<=maxFrames(a.width,a.height));
+  $("#multi").checked=a.multicolour;$("#bombs").value=a.bombs;
+  $("#budget").textContent=`Uses ${need(a)*a.frames.length} of ${LIMIT} characters. 16 × 16 allows 2 frames; smaller sizes allow 4.`;
+  $("#undo").disabled=!undo.length;$("#redo").disabled=!redo.length;$("[data-op=paste]").disabled=!clip;
+  drawGrid();
+}
+
+const rot=(r,n)=>r.slice(n)+r.slice(0,n);
+const OPS={
+  copy(){const a=cur();clip={m:a.multicolour,rows:clone(a.frames[fr])};say("Frame copied");refresh()},
+  paste(){if(!clip)return;const a=cur(),cols=a.frames[0][0].length;
+    if(clip.m!==a.multicolour)return say("That frame was copied from "+(clip.m?"a multicolour":"a single-colour")+" alien, so it can’t be pasted here.",true);
+    edit(()=>Array.from({length:a.height},(_,j)=>(clip.rows[j]||"").slice(0,cols).padEnd(cols,".")))},
+  fliph(){edit(f=>f.map(r=>[...r].reverse().join("")))},
+  flipv(){edit(f=>[...f].reverse())},
+  left(){edit(f=>f.map(r=>rot(r,1)))},right(){edit(f=>f.map(r=>rot(r,r.length-1)))},
+  up(){edit(f=>[...f.slice(1),f[0]])},down(){edit(f=>[f[f.length-1],...f.slice(0,-1)])},
+  clear(){edit(f=>f.map(r=>".".repeat(r.length)))}
+};
+function edit(fn){change(()=>{const a=cur();a.frames[fr]=fn(a.frames[fr])})}
+$$("[data-op]").forEach(b=>b.onclick=()=>OPS[b.dataset.op]());
+
+// drawing
+let pen=null;
+function at(e){const c=$("#grid"),r=c.getBoundingClientRect();return[Math.floor((e.clientX-r.left)*c.width/r.width/cell.w),Math.floor((e.clientY-r.top)*c.height/r.height/cell.h)]}
+function dot(x,y){const f=cur().frames[fr];if(y<0||y>=f.length||x<0||x>=f[0].length)return;f[y]=f[y].slice(0,x)+pen.ch+f[y].slice(x+1)}
+function line([x0,y0],[x1,y1]){const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0),1);for(let i=0;i<=n;i++)dot(Math.round(x0+(x1-x0)*i/n),Math.round(y0+(y1-y0)*i/n))}
+$("#grid").addEventListener("pointerdown",e=>{if(pen||e.button===1)return;e.preventDefault();$("#grid").setPointerCapture(e.pointerId);
+  pen={ch:e.button===2?".":(cur().multicolour?MULTI:HIRES)[ink],last:at(e),before:snap()};line(pen.last,pen.last);drawGrid()});
+$("#grid").addEventListener("pointermove",e=>{if(!pen)return;const p=at(e);line(pen.last,p);pen.last=p;drawGrid()});
+function lift(){if(!pen)return;const b=pen.before;pen=null;if(b.aliens!==JSON.stringify(doc.aliens)){undo.push(b);redo=[];return touched()}refresh()}
+$("#grid").addEventListener("pointerup",lift);$("#grid").addEventListener("pointercancel",lift);
+$("#grid").addEventListener("contextmenu",e=>e.preventDefault());
+
+// settings
+$("#multi").onchange=e=>setMulti(e.target.checked);
+$("#bombs").append(new Option("None",0),...[128,64,32,16,8,4].map(n=>new Option(`1 in ${n}`,n)));
+$("#bombs").onchange=e=>change(()=>cur().bombs=+e.target.value);
+$("#count").append(...Array.from({length:12},(_,i)=>new Option(i+1+(i===11?" (original)":""),i+1)));
+$("#count").onchange=e=>change(()=>cur().count=+e.target.value);
+function move(from,to){if(from===to)return;change(()=>{
+  const [a]=doc.aliens.splice(from,1);doc.aliens.splice(to,0,a);doc.aliens.forEach((x,i)=>x.level=i+1);
+  if(from!==sel)fr=0;sel=to})}
+
+// Drag a level in the list to move it: the pill follows the mouse and the others slide out
+// of its way.  Escape cancels.
+let drag=null,dragged=false,settling=0;
+const list=$("#list");
+const shift=(b,d)=>{b.style.transform=d?`translate${drag.side?"X":"Y"}(${d}px)`:""};
+function boxes(side){                                    // start and end of each pill along the list
+  const o=list.getBoundingClientRect(),base=side?o.left-list.scrollLeft:o.top;
+  return [...list.children].map(b=>{const r=b.getBoundingClientRect();return side?[r.left-base,r.right-base]:[r.top-base,r.bottom-base]});
+}
+function settle(){                                       // finish any animation still running
+  clearTimeout(settling);list.classList.remove("moving");
+  [...list.children].forEach(b=>{b.style.transform="";b.classList.remove("held");b.getAnimations().forEach(m=>m.finish())});
+}
+function place(){                                        // follow the mouse
+  const o=list.getBoundingClientRect(),d=drag,[a,z]=d.box[d.from],n=d.box.length;
+  const at=(d.side?d.x-o.left+list.scrollLeft:d.y-o.top)-d.grab;
+  d.off=Math.max(d.box[0][0],Math.min(at,d.box[n-1][1]-(z-a)))-a;
+  const mid=i=>(d.box[i][0]+d.box[i][1])/2;
+  d.to=d.from;                                           // make room once half of a neighbour is covered
+  for(let i=d.from+1;i<n&&z+d.off>mid(i);i++)d.to=i;
+  for(let i=d.from-1;i>=0&&a+d.off<mid(i);i--)d.to=i;
+  const room=z-a+d.gap;
+  [...list.children].forEach((b,i)=>shift(b,i===d.from?d.off:i>d.from&&i<=d.to?-room:i<d.from&&i>=d.to?room:0));
+}
+function follow(){                                       // also scrolls when held near an edge
+  if(!drag||!drag.on)return;
+  const edge=40,v=drag.side?drag.x:drag.y,r=list.getBoundingClientRect(),lo=drag.side?r.left:0,hi=drag.side?r.right:innerHeight;
+  const by=v<lo+edge?-8:v>hi-edge?8:0;
+  if(by){if(drag.side)list.scrollLeft+=by;else if(by<0?r.top<0:r.bottom>innerHeight)scrollBy(0,by)}
+  place();requestAnimationFrame(follow);
+}
+function drop(ok){
+  if(!drag)return;const d=drag;
+  if(!d.on){drag=null;return}
+  dragged=true;setTimeout(()=>dragged=false);
+  const to=ok?d.to:d.from,side=d.side,was=d.box[d.from][0]+d.off;
+  if(to!==d.from){                                       // reorder, keeping the pill where it is on screen
+    settle();move(d.from,to);
+    const b=list.children[to];b.classList.add("held");shift(b,was-boxes(side)[to][0]);
+    list.getBoundingClientRect();
+  }
+  drag=null;list.classList.remove("dragging");list.classList.add("moving");
+  list.getBoundingClientRect();
+  [...list.children].forEach(b=>b.style.transform="");   // slide into place
+  settling=setTimeout(settle,200);
+}
+list.addEventListener("pointerdown",e=>{const b=e.target.closest("button");
+  if(!b||e.button!==0||e.pointerType==="touch")return;     // touch scrolls the list
+  drag={from:[...list.children].indexOf(b),x0:e.clientX,y0:e.clientY,on:false}});
+addEventListener("pointermove",e=>{if(!drag)return;
+  if(!(e.buttons&1))return drop(false);
+  drag.x=e.clientX;drag.y=e.clientY;
+  if(drag.on)return;                                     // follow() does the rest
+  if(Math.hypot(drag.x-drag.x0,drag.y-drag.y0)<5)return;
+  settle();
+  const d=drag,o=list.getBoundingClientRect();
+  d.side=getComputedStyle(list).flexDirection==="row";d.box=boxes(d.side);
+  d.gap=d.box.length>1?d.box[1][0]-d.box[0][1]:0;
+  d.grab=(d.side?d.x0-o.left+list.scrollLeft:d.y0-o.top)-d.box[d.from][0];
+  d.on=true;list.classList.add("dragging","moving");list.children[d.from].classList.add("held");follow()});
+addEventListener("pointerup",()=>{if(drag&&drag.on)place();drop(true)});
+addEventListener("pointercancel",()=>drop(false));
+list.addEventListener("click",e=>{if(dragged){e.stopPropagation();e.preventDefault()}},true);
+list.title="Drag to change the order of the levels";
+$("#tv").onchange=drawGrid;$("#undo").onclick=()=>step(undo,redo);$("#redo").onclick=()=>step(redo,undo);
+
+// ---------- the project folder ----------
+// As in the VicApe, Nebula Skip and Quake64 editors: the folder handle is kept in IndexedDB
+// and reopened on start; when the browser has dropped the permission, one click asks again.
+// The file is DOC_NAME next to editor.html, overwritten on every save.  Every change is
+// also kept in this browser, so closing the page loses nothing.
+const DOC_NAME="sprites.json",HANDLE_DB="arcadia-plus-editor",HANDLE_KEY="project",AUTO="arcadia-plus-aliens";
+const hasFolders=!!window.showDirectoryPicker;
+let dirHandle=null,saving=false,dirty=false;
+const serialise=()=>JSON.stringify(doc,null,1)+"\n";
+
+function deserialise(text){                              // same rules as sprites.py
+  let d;try{d=JSON.parse(text)}catch(e){throw Error("it isn’t valid JSON")}
+  const no=m=>{throw Error(m)};
+  if(!d||!Array.isArray(d.aliens)||d.aliens.map(a=>a&&a.id).sort().join()!==ORIGINAL.aliens.map(a=>a.id).sort().join())no("it doesn’t hold each of the 13 aliens once");
+  d.aliens.forEach((a,i)=>{
+    const f=a.frames,ok=a.multicolour?MULTI:HIRES,cols=a.multicolour?a.width/2:a.width;
+    if(![8,16].includes(a.width)||![8,16].includes(a.height))no(a.id+": width and height must be 8 or 16");
+    if(typeof a.multicolour!=="boolean")no(a.id+": multicolour must be true or false");
+    if(![0,4,8,16,32,64,128].includes(a.bombs))no(a.id+": bombs must be 0, 4, 8, 16, 32, 64 or 128");
+    if(!Array.isArray(f)||![1,2,4].includes(f.length)||f.length>maxFrames(a.width,a.height))no(a.id+": wrong number of frames for its size");
+    if(!f.every(x=>Array.isArray(x)&&x.length===a.height&&x.every(r=>typeof r==="string"&&r.length===cols&&[...r].every(c=>ok.includes(c)))))no(a.id+": a frame has the wrong size or an unknown colour");
+    if(a.count===undefined)a.count=12;                    // files from before wave sizes
+    if(!Number.isInteger(a.count)||a.count<1||a.count>12)no(a.id+": count must be 1 to 12");
+    a.name=original(a.id).name;a.level=i+1;
+  });
+  return d;
+}
+function setDirty(v){
+  dirty=v;
+  try{localStorage.setItem(AUTO,JSON.stringify({dirty:v,doc}))}catch(e){say("Couldn’t keep a copy in this browser: "+e.message,true)}
+  $("#save").textContent=v?"Save •":"Save";
+  $("#reload").textContent=hasFolders?"Reload":"Load file…";$("#folder").hidden=!hasFolders;
+  $("#where").textContent=!hasFolders?"This browser can’t open folders: Save downloads a copy, Load file… reads one."
+    :dirHandle?`${dirHandle.name}/${DOC_NAME}${v?", unsaved changes":""}`:"No folder open: changes are kept in this browser only.";
+}
+function touched(){setDirty(true);refresh()}
+function replaceDoc(d){undo.push(snap());redo=[];doc=d;fr=Math.min(fr,cur().frames.length-1);setDirty(false);refresh()}
+function idb(mode,fn){return new Promise((resolve,reject)=>{
+  const r=indexedDB.open(HANDLE_DB,1);
+  r.onupgradeneeded=()=>r.result.createObjectStore("handles");
+  r.onerror=()=>reject(r.error);
+  r.onsuccess=()=>{const db=r.result,tx=db.transaction("handles",mode),q=fn(tx.objectStore("handles"));
+    tx.oncomplete=()=>{db.close();resolve(q.result)};tx.onerror=()=>{db.close();reject(tx.error)}};
+})}
+async function storedHandle(){try{return await idb("readonly",s=>s.get(HANDLE_KEY))||null}catch(e){return null}}
+async function permitted(h,ask){
+  if(!h.queryPermission)return true;
+  const o={mode:"readwrite"};
+  if(await h.queryPermission(o)==="granted")return true;
+  return ask&&await h.requestPermission(o)==="granted";
+}
+// Use folder h.  Loads DOC_NAME unless the last session left unsaved changes that differ
+// from it (they stay, marked unsaved); force reloads the file regardless.
+async function bindFolder(h,force){
+  try{await h.getFileHandle("arcadia-plus.asm")}
+  catch(e){throw Error(e.name==="NotFoundError"?`${h.name} isn’t the arcadia-plus folder: it has no arcadia-plus.asm.`:`Couldn’t open ${h.name}: ${e.message}`)}
+  dirHandle=h;
+  try{await idb("readwrite",s=>s.put(h,HANDLE_KEY))}catch(e){/* it will ask again next time */}
+  let text=null;
+  try{text=await(await(await h.getFileHandle(DOC_NAME)).getFile()).text()}catch(e){if(e.name!=="NotFoundError")throw e}
+  if(text===null){setDirty(true);return say(`There’s no ${DOC_NAME} in ${h.name} yet. Save creates it.`)}
+  let d;try{d=deserialise(text)}catch(e){setDirty(true);return say(`Couldn’t use ${DOC_NAME}: ${e.message}. Save would replace it.`,true)}
+  if(!force&&dirty&&JSON.stringify(d)!==JSON.stringify(doc)){
+    setDirty(true);return say(`Kept the unsaved changes from last time. Save writes them to ${DOC_NAME}; Reload goes back to the file.`)}
+  if(JSON.stringify(d)!==JSON.stringify(doc))replaceDoc(d);else setDirty(false);
+  say(`Loaded ${DOC_NAME}.`);
+}
+async function pickFolder(){
+  try{await bindFolder(await showDirectoryPicker({id:"arcadia-plus",mode:"readwrite"}),false);$("#gate").hidden=true}
+  catch(e){if(e.name!=="AbortError"){say(e.message,true);$("#gateErr").textContent=e.message}}
+}
+function showGate(h){
+  $("#gateErr").textContent="";
+  $("#gateText").textContent=h
+    ?`The browser needs permission to read and write ${h.name} again. The aliens are in ${DOC_NAME} there, next to editor.html.`
+    :`Choose the folder that holds editor.html. The aliens are saved to ${DOC_NAME} there, overwritten on each save and loaded when the editor opens.`;
+  $("#gateOk").textContent=h?`Allow ${h.name}`:"Open folder…";
+  $("#gateOk").onclick=async()=>{
+    $("#gateOk").disabled=true;
+    try{
+      if(!h)return await pickFolder();
+      if(!await permitted(h,true)){$("#gateErr").textContent=`No permission for ${h.name}.`;return}
+      await bindFolder(h,false);$("#gate").hidden=true;
+    }catch(e){showGate(null);$("#gateErr").textContent=e.message}   // moved or deleted: choose it again
+    finally{$("#gateOk").disabled=false}
+  };
+  $("#gate").hidden=false;$("#gateOk").focus();
+}
+async function saveNow(){
+  if(!hasFolders)return download();
+  if(saving)return;
+  if(!dirHandle)return showGate(await storedHandle());
+  saving=true;
+  try{
+    if(!await permitted(dirHandle,true))throw Error("no permission to write to "+dirHandle.name);
+    const text=serialise(),w=await(await dirHandle.getFileHandle(DOC_NAME,{create:true})).createWritable();
+    await w.write(text);await w.close();
+    setDirty(serialise()!==text);                        // edits made while it was writing stay unsaved
+    say(`Saved ${DOC_NAME}. Run run.bat to build and play.`);
+  }catch(e){say("Save failed: "+e.message,true)}
+  finally{saving=false}
+}
+async function reloadNow(){
+  if(!hasFolders)return $("#jsonFile").click();
+  if(!dirHandle)return showGate(await storedHandle());
+  try{
+    if(!await permitted(dirHandle,true))throw Error("no permission for "+dirHandle.name);
+    await bindFolder(dirHandle,true);
+  }catch(e){say("Reload failed: "+e.message,true)}
+}
+function download(){
+  const a=document.createElement("a"),url=URL.createObjectURL(new Blob([serialise()],{type:"application/json"}));
+  a.href=url;a.download=DOC_NAME;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setDirty(false);
+}
+$("#save").onclick=saveNow;$("#reload").onclick=reloadNow;$("#folder").onclick=pickFolder;
+$("#gateLater").onclick=()=>{$("#gate").hidden=true};
+$("#jsonFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{replaceDoc(deserialise(await f.text()));say("Loaded "+f.name)}catch(x){say(`Couldn’t load ${f.name}: ${x.message}`,true)}};
+
+addEventListener("keydown",e=>{
+  if(drag){if(e.key==="Escape")drop(false);return}if(pen||!$("#gate").hidden)return;const k=e.key.toLowerCase();
+  if(e.ctrlKey||e.metaKey){
+    const f={s:saveNow,z:()=>e.shiftKey?step(redo,undo):step(undo,redo),y:()=>step(redo,undo),c:OPS.copy,v:OPS.paste}[k];
+    if(f&&!(k==="c"&&String(getSelection()))){e.preventDefault();f()}return}
+  if(e.altKey||e.target.matches("select,input"))return;
+  const op={arrowleft:"left",arrowright:"right",arrowup:"up",arrowdown:"down"}[k];
+  if(op){e.preventDefault();OPS[op]()}
+  else if(k>="1"&&k<=(cur().multicolour?"4":"2")){ink=k-1;refresh()}
+});
+addEventListener("resize",drawGrid);
+
+(async()=>{
+  try{const a=JSON.parse(localStorage.getItem(AUTO)||"null");if(a){doc=deserialise(JSON.stringify(a.doc));dirty=!!a.dirty}}
+  catch(e){say("Couldn’t restore the copy kept in this browser: "+e.message,true);
+    try{localStorage.setItem(AUTO+"-bad",localStorage.getItem(AUTO))}catch(x){}}
+  $("#list").append(...doc.aliens.map((a,i)=>{const b=document.createElement("button"),n=document.createElement("span"),c=document.createElement("canvas");
+    n.className="n";n.textContent=a.level;c.width=54;c.height=34;b.append(n,c,a.name);b.onclick=()=>{sel=i;fr=0;refresh()};return b}));
+  setDirty(dirty);refresh();tick();
+  if(!hasFolders)return;
+  const h=await storedHandle();
+  if(h&&await permitted(h,false)){try{return await bindFolder(h,false)}catch(e){say(e.message,true)}}
+  showGate(h);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+# Rebuilt programs (see disassembly/ARCADIA.md).
+# Don't ignore *.prg: the original and unpacked images are tracked.
+rebuilt*.prg
+
+# Assembler listings, labels and object files
+*.lst
+*.lbl
+*.sym
+*.o
+
+# VICE snapshots
+*.vsf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

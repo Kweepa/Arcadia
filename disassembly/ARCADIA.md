@@ -1,6 +1,6 @@
 # Arcadia (VIC-20, unexpanded): how it works
 
-Imagine Software, 1982. Credited in the loader to "D.H.L.".
+Imagine Software, 1982. Written by David H. Lawson, credited in the loader as "D.H.L.".
 
 This describes the game as found in `Arcadia.prg` and `Arcadia-pic.prg`. Label names,
 wave names and comments are my reconstruction; no original source was available.
@@ -78,7 +78,7 @@ and neighbouring keys on the bottom row alternate between right and left.
 | 4 | Birds | Each takes a random step in 8 directions, 1 in 4 chance of an extra drop |
 | 5 | Blocks | Odd ones go diagonally down-right, even ones down-left |
 | 6 | Squares | March sideways and drop 3 rows at each edge |
-| 7 | Rings | Hold a direction for up to 8 steps, then turn 90 degrees clockwise |
+| 7 | Rings | Hold a direction for up to 7 steps, then turn 90 degrees clockwise; the step on which it turns goes in a random direction (see Quirks) |
 | 8 | Arches | Wander sideways until above the ship, then dive 1-16 rows |
 
 The 12 aliens of a wave are created together; a per-alien delay staggers their entry.
@@ -166,6 +166,8 @@ The game never returns to BASIC and uses the KERNAL only for its interrupt entry
 - `$1000` holds a `JMP $0500` that nothing uses and that leads nowhere.
 - Character `$3F` is not a picture. Its bytes read `US)`, CR, LF, TAB, TAB, `C`, which looks
   like a scrap of assembler source left in memory.
+- When a ring turns, `$1810-$181B` picks a random step count and then uses that same number
+  as the direction for one step. It looks like a slip: a reload of the direction is missing.
 - After the ship explodes, the explosion and white flash repeat until all aliens and bombs
   have gone. Aliens that touch the wreck are still destroyed and still score.
 
