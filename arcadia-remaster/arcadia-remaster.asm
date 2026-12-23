@@ -1,4 +1,4 @@
-; ARCADIA PLUS - VIC-20 (unexpanded)
+; ARCADIA REMASTER - VIC-20 (unexpanded)
 ;
 ; Imagine Software's Arcadia (1982), restructured to make room for five more
 ; aliens.  Derived from the disassembly in ../disassembly/arcadia.asm.
@@ -10,16 +10,16 @@
 ; ZERO PAGE.  $0D-$7C is cleared at the start of every wave.
 ;------------------------------------------------------------------------------
 w_bombs        = $0E                  ; random mask for dropping bombs, $FF = never
-round          = $0C                  ; times all the levels have been played, from 0
 bomb_step      = $0D                  ; pixels a bomb falls per frame
 start_wave     = $00                  ; wave a new game starts on, 0-12
 hiscore        = $01                  ; 3 BCD bytes, high first
 next_extra     = $04                  ; level (BCD) to pass for the next extra ship
 score          = $05                  ; 3 BCD bytes, high first
 lives          = $08                  ; ships left, including the one in play
-level          = $09                  ; BCD
-wave           = $0A                  ; 0-12
-clock          = $0B                  ; BCD, 99 down to 0
+round          = $09                  ; times all the levels have been played, from 0
+level          = $0A                  ; BCD
+wave           = $0B                  ; 0-12
+clock          = $0C                  ; BCD, 99 down to 0
 seed           = $0F                  ; random seed
 bombs          = $10                  ; bombs in flight
 ship_moved     = $11                  ; 0 = no need to redraw the ship
@@ -29,10 +29,9 @@ w_type         = $14                  ; type bits of the current wave
 ptr_col        = $15                  ; colour RAM pointer (2)
 cnt_c          = $17
 temp           = $18
-key_shoot      = $19                  ; fire pressed
 orders         = $1A                  ; flag bits forced onto all aliens
 key_dir        = $1B                  ; 0 none, 1 right, 2 left
-key_up         = $1C                  ; thrust pressed
+key_up         = $1C                  ; thrust (the fire button) pressed
 col            = $1F                  ; working column (or pixel x)
 row            = $20                  ; working row (or pixel y)
 ptr_scr        = $21                  ; screen pointer (2)
@@ -51,8 +50,7 @@ frame          = $4C
 swarm_dir      = $4D                  ; shared direction of the crawlers
 swarm_set      = $4E
 grace          = $4F                  ; aliens harmless and invulnerable while > 0
-dying          = $50                  ; ship explosion counter, 0 = alive
-dead           = $51                  ; $FF once the explosion has played
+dying          = $50                  ; ship explosion counter, 0 = alive, $40 = gone
 snd_thr        = $52                  ; sound timers
 snd_fire       = $53
 snd_boom       = $54
@@ -85,6 +83,7 @@ MULTI          = $10                  ; multicolour
 ; HARDWARE AND FIXED ADDRESSES
 ;------------------------------------------------------------------------------
 IRQVEC         = $0314
+CHARROM        = $8000
 VIC            = $9000
 RASTER         = $9004
 BASS           = $900A
@@ -127,9 +126,6 @@ C_BOMB         = $25                  ; 2, bomb heights between those of C_SHOT
 
         * = $1000
 
-start
-        jmp init
-
 ;------------------------------------------------------------------------------
 ; MAIN PROGRAM
 ;------------------------------------------------------------------------------
@@ -137,23 +133,18 @@ main
         jsr init_vic
 title_loop
         jsr title                       ; wait for a key
-        jsr update_high
-        ldx #$09                        ; extra-life mark, score, lives, level, wave,
-                                        ; clock, round
+        ldx #vars_end-vars_init         ; extra-life mark, score, lives, round, level, wave
 M01      lda vars_init-1,x
         sta next_extra-1,x
         dex
         bne M01
-        .if DEBUG
-        jsr set_level
-        .endif
 
 new_level
-        jsr irqs_off
         lda #$99
         sta clock
 
 new_wave                                ; same wave again: clock keeps running
+        sei
         ldy #$70
         lda #$00
 M02      sta $0C,y
@@ -170,13 +161,24 @@ M02      sta $0C,y
         sta seed
         jsr init_wave
         jsr init_vic
-        jsr irqs_on
+        lda #$00                        ; start the interrupts
+        sta V2_T2L
+        sta V2_T1L
+        lda #$3F
+        sta V2_T1H
+        sta V2_T2H
+        lda #$E0                        ; T1 = game, T2 = sound
+        sta V2_IER
+        cli
 
 main_loop
         inc seed
         jsr read_controls
-        lda dead
-        bne ship_lost
+        lda dying
+        asl a
+        bmi ship_lost                   ; $40: the explosion has played
+        bne L02                         ; exploding: the ship will be lost, even if the
+                                        ; wave or the level ends first
         .if DEBUG
         lda #$7F                        ; F7: skip to the next level
         sta V2_PB
@@ -189,16 +191,13 @@ L01
         lda clock
         beq time_up
         lda aliens_left
-        beq L02
-        jsr show_status
+        beq new_wave
+L02     jsr show_status
         jmp main_loop
-L02      sei
-        jmp new_wave
 
 time_up
         lda #DIVE
-        sta orders
-        jsr all_gone
+        jsr all_leave
         bne main_loop
         ldx wave
         inx
@@ -217,39 +216,26 @@ L04      jmp new_level
 
 ship_lost
         lda #RETREAT
-        sta orders
-        jsr all_gone
+        jsr all_leave
         bne main_loop
         sta VOLUME                      ; A = 0
         dec lives
         bne L04
         jmp title_loop
 
-all_gone                                ; Z set when no aliens or bombs remain
+all_leave                               ; A = order; Z set when no aliens or bombs remain
+        sta orders
         lda aliens_left
         ora bombs
         rts
 
 vars_init
-        .byte $04,$00,$00,$00,$06,$01,$00,$00,START_ROUND-1
-
-irqs_off
-        lda #$7F
-        sta V1_IER
-        sta V2_IER
-        rts
-
-irqs_on
-        lda #$00
-        sta V2_T2L
-        sta V2_T1L
-        lda #$3F
-        sta V2_T1H
-        sta V2_T2H
-        lda #$E0                        ; T1 = game, T2 = sound
-        sta V2_IER
-        cli
-        rts
+        .byte $04,$00,$00,$00,$06,START_ROUND-1
+        .if DEBUG                       ; (the title screen has set level and wave)
+        .else
+        .byte $01,$00
+        .endif
+vars_end
 
 ;------------------------------------------------------------------------------
 ; IRQ HANDLER
@@ -278,20 +264,37 @@ L06      pla
 game_frame
         lda dying
         beq L07
-        jsr dying_step
-L07      inc frame
-        jsr move_ship
+        jsr explode
+        jmp L115
+L07     jsr move_ship
+L115    inc frame
         jsr move_lasers
         lda ship_y
         cmp #$80                        ; wait until the ship has dropped in
         bcc L08
         jsr move_aliens
         jsr move_bombs
-L08      lda key_shoot
-        beq L09
-        jsr fire_laser
+L08      lda dying                       ; the ship fires all the time
+        bne L09
+        lda ship_y
+        cmp #$80
+        bcc L09
+        ldx #$00                        ; left wing tip, then right
+        lda laser_state
+        beq L25
+        inx
+        lda laser_state+1
+        bne L09
+        lda #$0C
+L25     clc
+        adc ship_x
+        sta sh_x,x
+        lda ship_y
+        sta sh_y,x
+        inc laser_state,x
+        lda #$10
+        sta snd_fire
 L09      lda #$00                        ; consume the controls
-        sta key_shoot
         sta key_dir
         sta key_up
         inc clock_div
@@ -300,21 +303,38 @@ L09      lda #$00                        ; consume the controls
         bcc L10
         lda #$00
         sta clock_div
-        jsr tick_clock
+        lda clock
+        beq L10
+        sed
+        sec
+        sbc #$01
+        sta clock
+        cld
 L10     lda V2_T1L                      ; acknowledge
         rts
 
-dying_step
+; The explosion plays once, 8 steps of 8 game frames each.  Its four 16x24 images are shown
+; in the order given by boom_lo / boom_hi.  Then the ship is gone (dying stays at $40) and
+; the aliens leave.
+explode                                 ; A = dying
+        cmp #$40
+        bcs L117
         inc dying
+        cmp #$01
+        bne L119
+        jsr clear_ship                  ; just hit: centre the explosion on the ship
+        lda ship_x
+        clc
+        adc #$04
+        and #$F8
+        sta ship_x
+        lda ship_y
+        sec
+        sbc #$04
+        and #$F8
+        bmi L118
         lda #$80
-        sta snd_death
-        lda dying
-        cmp #$20
-        bcc L11
-        lda #$FF
-        sta dead
-        lda #$01
-        sta dying
+L118    sta ship_y
         lda #$19                        ; white flash, about 50 ms
         sta SCRCOL
         ldx #$20
@@ -326,33 +346,48 @@ M03      nop
         bne M03
         lda #$0A
         sta SCRCOL
-L11     lda ship_x
-        and #$F8
-        sta ship_x
-        lda #$00
-        sta key_up
-        rts
+L119    lda #$80
+        sta snd_death
+        lda dying
+        lsr a
+        lsr a
+        lsr a
+        tay
+        cpy #$08
+        bcs L116
+        lda boom_lo,y
+        sta ptr_img
+        lda boom_hi,y
+        sta ptr_img+1
+        ldy #47
+M34     lda (ptr_img),y
+        sta CHARSET+8*C_SHIP,y
+        dey
+        bpl M34
+        lda #$0F                        ; multicolour yellow
+        sta colour
+        lda #C_SHIP
+        ldy #$02
+        bne ship_cells
+L116    jsr clear_ship
+        lda #$FF
+        sta ship_x                      ; nothing can hit it here
+L117    rts
+
+boom_lo .byte <boom_f0,<boom_f1,<boom_f0,<boom_f1,<boom_f0,<boom_f1,<boom_f2,<boom_f3
+boom_hi .byte >boom_f0,>boom_f1,>boom_f0,>boom_f1,>boom_f0,>boom_f1,>boom_f2,>boom_f3
 
 ;------------------------------------------------------------------------------
 ; SHIP: a 3x3 block of characters rewritten every frame
 ;------------------------------------------------------------------------------
 move_ship
-        lda dying
-        bne L12
         lda ship_y
-        cmp #$F8                        ; on the floor?
-        beq L12
-        lda #$FF
-        bne L13
-L12     lda #$00
-L13     ora key_dir
+        eor #$F8                        ; 0 on the floor
+        ora key_dir
         ora key_up
         sta ship_moved
         beq draw_ship
-        lda ship_x
-        pha
-        lda ship_y
-        pha
+        jsr clear_ship
         ldx key_dir
         beq L15
         lda ship_x
@@ -382,41 +417,33 @@ L17     lda ship_y
         cmp #$F9
         bcs L19
 L18     sta ship_y
-L19     ldy #72                         ; blank the ship characters
-        lda #$00
-M04      sta CHARSET+7,y
-        dey
-        bne M04
-        pla
-        tay
-        pla
-        jsr xy_to_cell
-        lda #$00                        ; erase at the old position
-        ldy #$03
-        jsr ship_cells
+L19
 draw_ship
-        lda ship_x
-        ldy ship_y
-        jsr xy_to_cell
         ldx #$0E                        ; multicolour blue, yellow with thrust
         lda key_up
         beq L20
         inx
 L20     stx colour
         ldy #$03
-        lda dying
-        beq L21
-        dey                             ; explosion is 2 columns wide
-L21     lda #C_SHIP
+        lda #C_SHIP
         jsr ship_cells
         lda ship_moved
-        ora dying
         bne build_ship
         rts
 
+clear_ship                              ; blank the ship characters and erase its cells
+        ldy #72
+        lda #$00
+M04      sta CHARSET+7,y
+        dey
+        bne M04
+        ldy #$03
 ship_cells                              ; Y columns of 3 cells, first character A
         sta chr
         sty cnt_a
+        lda ship_x
+        ldy ship_y
+        jsr xy_to_cell
 M05      ldx #$03
 M06      jsr cell_addr
         ldy #$00
@@ -434,21 +461,18 @@ M06      jsr cell_addr
         rts
 
 build_ship
-        ldx #>boom_f0
-        lda dying
-        beq L22
-        and #$10                        ; two explosion images, 16 frames each
-        beq L23
-        lda #<boom_f1
-        bne L23
-L22     ldx #>ship_f0
         lda ship_x                      ; four images, 2 pixels apart
         and #$06
         lsr a
         tay
         lda ship_lo,y
-L23     sta ptr_img
-        stx ptr_img+1
+        sta ptr_img
+        lda #>ship_f0
+        sta ptr_img+1
+        lda key_up                      ; 8 lines, 12 with the jets
+        and #$04
+        ora #$08
+        sta cnt_a
         lda ship_y
         and #$07
         sta img_dest
@@ -456,12 +480,6 @@ L23     sta ptr_img
         sta cnt_b
 M07      ldx img_dest
         ldy #$00
-        lda #$08                        ; 8 lines, 12 with the flame
-        sta cnt_a
-        lda key_up
-        beq M08
-        lda #$0C
-        sta cnt_a
 M08      lda (ptr_img),y
         sta CHARSET+8,x
         inx
@@ -484,27 +502,6 @@ ship_lo .byte <ship_f0,<ship_f1,<ship_f2,<ship_f3
 ;------------------------------------------------------------------------------
 ; SHOTS.  Lasers and bombs share one table and most of the drawing; X = slot.
 ;------------------------------------------------------------------------------
-fire_laser
-        lda ship_y
-        cmp #$80
-        bcc L26
-        ldx #$00                        ; left wing tip, then right
-        lda laser_state
-        beq L25
-        inx
-        lda laser_state+1
-        bne L26
-        lda #$0C
-L25     clc
-        adc ship_x
-        sta sh_x,x
-        lda ship_y
-        sta sh_y,x
-        inc laser_state,x
-        lda #$10
-        sta snd_fire
-L26     rts
-
 move_lasers
         ldx #$01
 M09      lda laser_state,x
@@ -887,6 +884,8 @@ L56     jsr put_cell
 L57     rts
 
 laser_hits                              ; laser Y against alien X, by cell
+        bit flags
+        bvs L57                         ; shots pass through explosions
         lda laser_state,y
         beq L57
         cmp #$1C
@@ -922,12 +921,14 @@ alien_hit
         bvs L57
         lda #$30
         sta snd_boom
-        lda #$08
+        lda #BOOM_STEPS
         sta al_cnt,x
         lda flags
         ora #EXPLODING
         sta flags
         jmp add_score
+
+BOOM_STEPS = 4                          ; how long an alien explodes, in steps of 8 frames
 
 alien_hits_ship                         ; two points, 8 pixels apart
         lda w_type
@@ -1043,29 +1044,30 @@ ai_left                                 ; DARTS: left 1-2, sometimes down
         jmp maybe_down
 
 ai_jitter                               ; BUTTERFLIES: random left/right
+        jsr sidestep
+        jsr maybe_down
+        jmp maybe_down
+sidestep
         jsr random
         and #$01
         beq L63
         inc col
-        bne L64
+        rts
 L63     dec col
-L64     jsr maybe_down
-        jmp maybe_down
+        rts
 
 ai_swarm                                ; CRAWLERS: one direction for all, and sink
         lda swarm_set
         bne L65
         inc swarm_set
-        jsr random
-        and #$07
+        jsr random_8
         sta swarm_dir
 L65     inc row
         lda swarm_dir
         jmp step_dir
 
 ai_random                               ; BIRDS: any direction
-        jsr random
-        and #$07
+        jsr random_8
         jsr step_dir
 maybe_down                              ; 1 chance in 4
         jsr random
@@ -1076,10 +1078,9 @@ maybe_down                              ; 1 chance in 4
 
 ai_diagonal                             ; BLOCKS: down-right / down-left
         txa
-        lsr a
-        lda #$05
-        bcs step_dir
-        lda #$03
+        and #$01
+        asl a
+        adc #$03                        ; 3 or 5
 step_dir                                ; one step in direction A
         tay
         lda col
@@ -1105,22 +1106,20 @@ ai_march                                ; SQUARES: sideways, 3 down at each edge
         dec al_cnt,x
         inc row
         bne wrap_cell
-L66     lda al_dir,x
+L66     ldy col
+        lda al_dir,x
         cmp #$02
         bne L68
-        lda col                         ; 2 = left
-        beq L67
-        dec col
-        bpl wrap_cell
-L67     lda #$06
-        bne L69
-L68     lda col                         ; 6 = right
-        cmp #$0F
-        beq L70
-        inc col
-        bne wrap_cell
-L70     lda #$02
-L69     sta al_dir,x
+        dey                             ; 2 = left
+        bpl L67
+        bmi L69
+L68     iny                             ; 6 = right
+        cpy #$10
+        beq L69
+L67     sty col
+        jmp wrap_cell
+L69     eor #$04                        ; at the edge: 2 <-> 6
+        sta al_dir,x
         lda #$03
         sta al_cnt,x
         bne wrap_cell
@@ -1133,8 +1132,8 @@ ai_spiral                               ; RINGS: 0-7 steps, then turn right
         adc #$02
         and #$07
         sta al_dir,x
-        jsr random                      ; as in the original, the step on which a
-        and #$07                        ; ring turns goes in a random direction
+        jsr random_8                    ; as in the original, the step on which a
+                                        ; ring turns goes in a random direction
         sta al_cnt,x
         jmp step_dir
 L71     dec al_cnt,x
@@ -1148,18 +1147,13 @@ ai_hunt                                 ; ARCHES: wander until above the ship, d
         lsr a
         lsr a
         lsr a
+        eor #$FF
         sec
-        sbc col
+        adc col                         ; col - ship column: 0 or 1 is close enough
+        lsr a
         beq L74
-        cmp #$FF
-        beq L74
-        jsr random
-        and #$01
-        beq L73
-        inc col
-        bne wrap_cell
-L73     dec col
-        jmp wrap_cell
+        jsr sidestep
+        jmp maybe_down                  ; drift into view, not only above the ship
 L74     jsr random
         and #$0F
         sta al_cnt,x
@@ -1172,20 +1166,32 @@ ai_pin                                  ; PINS: steep zigzag, 2 down per 1 acros
         lda orders
         bne ai_go                       ; (would never leave while retreating)
         inc row
+        bne zig_step
 ai_lander                               ; LANDERS: zigzag, 1 down per 1 across
+        jsr random_8                    ; 1 in 8: turn early, so they wander and no
+        beq zig_turn                    ; column stays clear for long
+zig_step
+        lda al_dir,x
+        lsr a
+        bcc zig_first                   ; first move
         dec al_cnt,x
         bmi zig_turn
         bpl zig_edge
-ai_capsule                              ; CAPSULES: diagonal, bounce at the sides
+zig_first
+        lda #ZIG_LEN-1                  ; half set off each way, as capsules do,
+        sta al_cnt,x                    ; so both sides of the screen get visited
+ai_capsule                              ; CAPSULES: diagonal, wrapping at the sides
         lda al_dir,x
         lsr a
-        bcs zig_edge
+        bcs cap_go
         txa                             ; first move: half go each way
-        lsr a
-        lda #$03
-        bcc L76
-        lda #$05
-L76     sta al_dir,x
+        and #$01
+        asl a
+        adc #$03                        ; 3 or 5
+        sta al_dir,x
+cap_go  jsr ai_go
+        jmp maybe_down                  ; an extra row now and then, or each capsule would
+                                        ; take exactly the same path on every pass
 zig_edge
         jsr at_edge
         bcc ai_go
@@ -1216,8 +1222,7 @@ L78     jsr random
         sta al_dir,x
         jsr at_edge
         bcs L78
-L80     jsr random
-        and #$07
+L80     jsr random_8
         sta al_cnt,x
         jmp ai_go
 
@@ -1230,8 +1235,7 @@ ai_squid                                ; SQUID: short random moves on the axes
         bcs L81
         dec al_cnt,x
         bpl L108
-L81     jsr random
-        and #$07
+L81     jsr random_8
         tay
         lda squid_dirs,y
         sta al_dir,x
@@ -1255,10 +1259,9 @@ at_edge                                 ; carry set if al_dir leads off the side
         adc col
         cmp #$0F
         rts
-L82     bne L83                         ; heading left
-        rts                             ; (carry still set)
+L82     beq L64                         ; heading left (carry still set)
 L83     clc
-        rts
+L64     rts
 
 squid_dirs
         .byte 0,2,4,6,2,4,6,4
@@ -1268,63 +1271,49 @@ dir_dy  .byte $FF,$FF,0,1,1,1,0,$FF
 ;------------------------------------------------------------------------------
 ; WAVES.  build.py makes the tables wv_type, wv_bombs, wv_count, wv_grace, wv_start,
 ; wv_image, wv_ailo and wv_aihi, one entry per level, in the order of sprites.json.
-; Size, frames, bombs and number of aliens also come from there; the rest is here:
+; Size, frames, speed, bombs and number of aliens also come from there; the rest is here:
 ;   GRACE_  how long the aliens are harmless at first (drops by 1 per alien per frame)
-;   SPEED_  0 = normal, SLOW = half speed
 ;   START_  list of start positions     AI_  movement routine
 ;------------------------------------------------------------------------------
 GRACE_DART     = $B8
 START_DART     = st_dart-starts
 AI_DART        = ai_left
-SPEED_DART     = 0
 GRACE_BUTTERFLY= $10
 START_BUTTERFLY= st_line-starts
 AI_BUTTERFLY   = ai_jitter
-SPEED_BUTTERFLY = 0
 GRACE_CRAWLER  = $B4
 START_CRAWLER  = st_crawl-starts
 AI_CRAWLER     = ai_swarm
-SPEED_CRAWLER  = 0
 GRACE_BIRD     = $28
 START_BIRD     = st_bird-starts
 AI_BIRD        = ai_random
-SPEED_BIRD     = 0
 GRACE_BLOCK    = $01
 START_BLOCK    = st_block-starts
 AI_BLOCK       = ai_diagonal
-SPEED_BLOCK    = 0
 GRACE_SQUARE   = $01
 START_SQUARE   = st_square-starts
 AI_SQUARE      = ai_march
-SPEED_SQUARE   = 0
 GRACE_RING     = $78
 START_RING     = st_ring-starts
 AI_RING        = ai_spiral
-SPEED_RING     = 0
 GRACE_ARCH     = $60
-START_ARCH     = st_arch-starts
+START_ARCH     = st_ring-starts
 AI_ARCH        = ai_hunt
-SPEED_ARCH     = 0
 GRACE_PIN      = $01
 START_PIN      = st_ring-starts
 AI_PIN         = ai_pin
-SPEED_PIN      = 0
 GRACE_LANDER   = $01
 START_LANDER   = st_arch-starts
 AI_LANDER      = ai_lander
-SPEED_LANDER   = 0
 GRACE_CAPSULE  = $01
 START_CAPSULE  = st_arch-starts
 AI_CAPSULE     = ai_capsule
-SPEED_CAPSULE  = SLOW
 GRACE_CIRCLE   = $01
 START_CIRCLE   = st_arch-starts
 AI_CIRCLE      = ai_circle
-SPEED_CIRCLE   = 0
 GRACE_SQUID    = $01
 START_SQUID    = st_crawl-starts
 AI_SQUID       = ai_squid
-SPEED_SQUID    = 0
 
         .include "wave_tables"
 
@@ -1365,19 +1354,11 @@ L85     ldx #tab_right-keytab+7
         bne L88
 L86     lda #$01
 L87     sta key_dir
-L88     ldx #tab_fire-keytab+7
-        jsr scan_keys
-        bcs L90
-        lda V1_PA
-        and #$20
-        bne L91
-L90     lda #$FF
-        sta key_shoot
-L91     ldx #tab_thrust-keytab+7
+L88     ldx #tab_thrust-keytab+7        ; the original's fire keys and button
         jsr scan_keys
         bcs L92
         lda V1_PA
-        and #$04
+        and #$20
         bne L89
 L92     lda #$FF
         sta key_up
@@ -1401,8 +1382,7 @@ L93     sec
         rts
 
 keytab                                  ; row masks for columns 7 to 0
-tab_thrust .byte $00,$01,$7E,$80,$01,$7E,$01,$00
-tab_fire   .byte $00,$7E,$80,$00,$80,$01,$7F,$01
+tab_thrust .byte $00,$7E,$80,$00,$80,$01,$7F,$01
 tab_right  .byte $00,$00,$00,$7F,$00,$00,$00,$00
 tab_left   .byte $00,$00,$01,$00,$7E,$00,$00,$00
 
@@ -1419,6 +1399,11 @@ M16     lda #$01
         sta SCREEN+$100,x
         dex
         bne M16
+        rts
+
+random_8                                ; 0-7
+        jsr random
+        and #$07
         rts
 
 random
@@ -1452,30 +1437,36 @@ L94     sta level
         rts
         .endif
 
-add_score                               ; score += level
+add_score                               ; score += level, and high score with it
+        txa                             ; keep X, the current alien
+        pha
         sed
         lda level
+        ldx #$02
         clc
-        adc score+2
-        sta score+2
+M36     adc score,x
+        sta score,x
         lda #$00
-        adc score+1
-        sta score+1
-        lda #$00
-        adc score
-        sta score
+        dex
+        bpl M36
         cld
+        inx                             ; high score = score, if that is higher
+M25     lda hiscore,x
+        cmp score,x
+        bcc L95
+        bne L96
+        inx
+        cpx #$03
+        bne M25
+        beq L96
+L95     ldx #$02
+M26     lda score,x
+        sta hiscore,x
+        dex
+        bpl M26
+L96     pla
+        tax
         rts
-
-tick_clock
-        lda clock
-        beq L100
-        sed
-        sec
-        sbc #$01
-        sta clock
-        cld
-L100    rts
 
         .if DEBUG
 pick_level
@@ -1501,6 +1492,55 @@ M33     dey
         bne M33
         jmp M32
         .endif
+draw_title
+        lda #$08                        ; black border, as the logo touches it
+        sta SCRCOL
+        lda #$02
+        sta row
+        sta col
+        jsr cell_addr                   ; leaves Y = row, so this starts at row 2, column 4
+        ldx #$00
+M37     inx
+        lda title_text-1,x
+        beq L122
+        bmi L121
+        cmp #$09
+        bcc L121
+        sta colour
+        cmp #$70
+        bcs M37                         ; only a new colour
+        tya                             ; skip some cells (carry is clear)
+        adc colour
+        tay
+        bcc M37
+        inc ptr_scr+1
+        inc ptr_col+1
+        bcs M37
+L121    sta (ptr_scr),y
+        lda colour
+        sta (ptr_col),y
+        iny
+        bne M37
+L122    rts
+
+; Title text.  $80 up: characters from the ROM; 1-8: inverted ones made by show_labels;
+; 9-$6F: skip that many cells, and the low 4 bits become the colour (use 1-7);
+; $71-$77: colour 1-7 without skipping; 0: end.
+title_text
+        .byte $09,$33   ; ARCADIA, 3 rows of 16
+        .byte $05,$02,$01,$02,$01,$05,$02,$05,$02,$01,$02,$01,$02,$05,$02,$01
+        .byte $74,$02,$E2,$02,$02,$E9,$02,$A0,$02,$E2,$02,$02,$03,$02,$02,$E2,$02
+        .byte $76,$02,$A0,$02,$02,$01,$DF,$02,$02,$A0,$02,$02,$E9,$02,$02,$A0,$02
+        .byte $0E,$13,$84,$81,$96,$89,$84,$A0,$88,$A0,$8C,$81,$97,$93,$8F,$8E   ; "DAVID H LAWSON"
+        .byte $13,$89,$8D,$81,$87,$89,$8E,$85,$A0,$B1,$B9,$B8,$B2   ; "IMAGINE 1982"
+        .byte $0F,$37,$92,$85,$8D,$81,$93,$94,$85,$92   ; "REMASTER"
+        .byte $16,$77,$93,$94,$85,$96,$85,$A0,$8D,$83,$83,$92,$85,$81   ; "STEVE MCCREA"
+        .byte $15,$B2,$B3,$A0,$84,$85,$83,$A0,$B2,$B0,$B2,$B6   ; "23 DEC 2026"
+        .byte $14,$31,$90,$92,$85,$93,$93,$A0,$86,$89,$92,$85   ; "PRESS FIRE"
+        .byte $00
+boom_f2                                 ; explosion images 2-3 stay here
+        .include "boom_b"
+boom_f3 = boom_f2+48
 end_main
 spare_main = images-end_main
         .cerror end_main > images, main code overlaps the alien images
@@ -1524,17 +1564,8 @@ CHARSET_CHECK
 ;------------------------------------------------------------------------------
 CHARSET
         .fill 8
-block_boom                              ; -> $0100
-        .logical $0100
-boom_f0
-        .byte $00,$03,$28,$11,$B0,$C4,$20,$04,$08,$03,$00,$00
-        .byte $B0,$08,$53,$08,$10,$08,$43,$12,$3C,$80,$00,$00
-        .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
-boom_f1
-        .byte $00,$28,$21,$30,$04,$23,$20,$0C,$03,$00,$00,$00
-        .byte $00,$0C,$20,$40,$20,$CC,$04,$D0,$04,$00,$00,$00
-        .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
-        .here
+block_ship                              ; -> ship_f0, 2 images of 12 lines, 3 columns
+        .include "ship"
 ; $0A-$11 laser and bomb: lower / upper half at x offset 0, 2, 4, 6
         .byte $00,$00,$00,$00,$80,$80,$00,$40
         .byte $80,$80,$00,$40,$00,$00,$00,$00
@@ -1548,7 +1579,7 @@ boom_f1
         .byte $00,$42,$18,$24,$24,$18,$42,$00
         .byte $18,$66,$42,$81,$81,$42,$66,$18
 block_text                              ; -> $0320, text then ship image 0
-ship_f0 = $0320+46                    ; image 0 is copied, 1-3 are made by init
+ship_f0 = $0320+60                    ; 0-1 are copied, init makes 2-3 and shifts 1-3
 ship_f1 = ship_f0+36
 ship_f2 = ship_f1+36
 ship_f3 = ship_f2+36
@@ -1557,10 +1588,21 @@ TEXT_LEN = text_end-text_status
 text_status
         .byte $3E,$3E,$3E,$3E,$3E,$3E,$A0,$88,$89,$A0,$B0,$B0,$B0,$B0,$B0,$B0   ; "      HI 000000"
         .byte $94,$B0,$B0,$8C,$B0,$B0,$A0,$93,$83,$A0,$B0,$B0,$B0,$B0,$B0,$B0   ; "T00L00 SC 000000"
-text_press
-        .byte $A0,$90,$92,$85,$93,$93,$A0,$81,$8E,$99,$A0,$8B,$85,$99   ; " PRESS ANY KEY"
+show_labels
+        ldy #$1F
+M30     lda text_status,y
+        sta SCREEN,y
+        lda CHARROM+8*$5F,y             ; for the logo: characters 1-8 are ROM characters
+        eor #$FF                        ; $5F-$62 and $69-$6C inverted, which gives the
+        sta CHARSET+8,y                 ; other two triangles and solid blocks
+        lda CHARROM+8*$69,y             ; (the ship soon overwrites them)
+        eor #$FF
+        sta CHARSET+8*5,y
+        dey
+        bpl M30
+        rts                             ; (kept here because it fits)
 text_end
-        .fill 64-46
+        .fill 64-TEXT_LEN
         .here
 ; $1C-$23 alien explosions, $24 spare ship
         .byte $0C,$16,$25,$50,$84,$79,$19,$06
@@ -1571,25 +1613,27 @@ text_end
         .byte $70,$56,$DA,$94,$E6,$42,$5A,$3E
         .byte $48,$B6,$A5,$69,$65,$5E,$4A,$30
         .byte $00,$38,$28,$6C,$54,$68,$00,$00
-        .byte $10,$10,$92,$92,$BA,$6C,$92,$00
+        .include "life"
 ; $25-$26 bomb 2 and 6 pixels down (the second squeezed to stay within one cell)
         .byte $00,$00,$08,$08,$00,$04,$00,$00
         .byte $00,$00,$00,$00,$00,$08,$08,$04
         .include "images_high"
         .fill HIGH_PAD
+TEXT_CHECK = $0320+TEXT_LEN
+        .cerror TEXT_CHECK != ship_f0, ship images do not follow the text
 SCREEN_CHECK
         .cerror SCREEN_CHECK != $1E00, character set area is the wrong size
 
 ;------------------------------------------------------------------------------
 ; COLD START.  Everything from here on is overwritten by the screen.
 ;------------------------------------------------------------------------------
-init
+start                                   ; interrupts are off
         ldx #$FF
         txs
-        cld
-        jsr irqs_off
+        lda #$7F
+        sta V1_IER
+        sta V2_IER
         lda #$00
-        sta V2_DDRA
         sta V1_PCR
         sta V2_PCR
         tax
@@ -1601,8 +1645,6 @@ M18     sta $00,x                       ; clear $00-$0C (score, high score...)
         lda #START_LEVEL-1
         sta start_wave
         .endif
-        lda #$FF
-        sta V2_DDRB
         lda #<irq
         sta IRQVEC
         lda #>irq
@@ -1620,7 +1662,7 @@ M20     lda block_80-1,x
         sta $7F,x
         dex
         bne M20
-        ldx #72
+        ldx #96
 M21     lda block_boom-1,x
         sta @w boom_f0-1,x              ; @w: must not wrap inside zero page
         dex
@@ -1630,25 +1672,23 @@ M22     lda block_text-1,x
         sta $031F,x
         dex
         bne M22
-        ldx #36
+        ldx #72                         ; ship images 0-1, and again as 2-3
 M22b    lda block_ship-1,x
         sta ship_f0-1,x
+        sta ship_f2-1,x
         dex
         bne M22b
-; make ship images 1-3, each 2 pixels further right (X = 0 here)
-M23     ldy #$0C
-M24     lda ship_f0,x
-        lsr a
-        sta ship_f1,x
-        lda ship_f0+12,x
-        ror a
-        sta ship_f1+12,x
-        lda ship_f0+24,x
-        ror a
-        sta ship_f1+24,x
-        lsr ship_f1,x
-        ror ship_f1+12,x
-        ror ship_f1+24,x
+; shift image 1, 2 and 3 right by 2, 4 and 6 pixels
+        lda #36
+M23     tax                             ; shift from this image to the last
+        pha
+M23b    ldy #12
+M24     lsr ship_f0,x
+        ror ship_f0+12,x
+        ror ship_f0+24,x
+        lsr ship_f0,x
+        ror ship_f0+12,x
+        ror ship_f0+24,x
         inx
         dey
         bne M24
@@ -1656,42 +1696,24 @@ M24     lda ship_f0,x
         clc
         adc #24
         tax
-        cpx #108
+        cpx #144
+        bcc M23b
+        pla
+        adc #35                         ; + carry
+        cmp #144
         bcc M23
-        lsr ship_f1+9                   ; the flame flickers in images 1 and 3
-        lsr ship_f1+21
-        lsr ship_f3+33
         jmp main
 
 block_200
         .logical $0200
-update_high
-        ldx #$00
-M25     lda hiscore,x
-        cmp score,x
-        bcc L95
-        bne L96
-        inx
-        cpx #$03
-        bne M25
-L96     rts
-L95     ldx #$02
-M26     lda score,x
-        sta hiscore,x
-        dex
-        bpl M26
-        rts
-
 show_status
         ldx lives                       ; spare ships, right-aligned
         ldy #$05
-M27     lda #$00
+M27     lda #C_LIFE
         dex
-        bmi L97
         beq L97
-        lda #C_LIFE
-        bne L98
-L97     ldx #$00
+        bpl L98
+L97     ldx #$01                        ; no more
         lda #$00
 L98     sta SCREEN,y
         dey
@@ -1736,42 +1758,22 @@ L99     and #$0F
         dey
         rts
 
-show_labels
-        ldy #$1F
-M30     lda text_status,y
-        sta SCREEN,y
-        dey
-        bpl M30
-        rts
-
 title
         sei
         jsr clear_screen
         jsr show_labels
         .if DEBUG
         jsr set_level
-        lda #$00
-        sta dying
         .endif
         jsr show_status
-        ldy #$0D
-M31     lda text_press,y
-        sta SCREEN+$100,y
-        dey
-        bpl M31
-M32     lda #$00                        ; any key, or fire
-        sta V2_PB
+        jsr draw_title
+M35     jsr any_key                     ; fire may still be held from the last game
+        bne M35
+M32     jsr any_key
         .if DEBUG
-        sta key_dir
-        .endif
-        lda V1_PA
-        and #$20
-        eor #$20
-        sta cnt_c
-        lda V2_PA
-        eor #$FF
-        ora cnt_c
-        .if DEBUG
+        ldx #$00
+        stx key_dir
+        stx dying                       ; (or read_controls does nothing)
         sta cnt_c
         jsr read_controls               ; left / right choose the level
         lda key_dir
@@ -1780,6 +1782,17 @@ M32     lda #$00                        ; any key, or fire
 L109    lda cnt_c
         .endif
         beq M32
+        rts
+any_key                                 ; Z clear if any key or fire is down
+        lda #$00
+        sta V2_PB
+        lda V1_PA
+        and #$20
+        eor #$20
+        sta cnt_c
+        lda V2_PA
+        eor #$FF
+        ora cnt_c
         rts
 end_200
         .cerror end_200 > IRQVEC, low-RAM code reaches the IRQ vector
@@ -1833,11 +1846,11 @@ end_80
         .cerror end_80 > $D6, sound code reaches al_dir
         .here
 block_80_end
-block_ship
-        .logical ship_f0
-        .byte $03,$01,$05,$01,$01,$CE,$FA,$C2,$02,$20,$08,$02
-        .byte $00,$00,$40,$00,$00,$CC,$BC,$0C,$00,$20,$80,$00
-        .byte $00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00,$00
+block_boom                              ; -> $0100
+        .logical $0100
+boom_f0
+        .include "boom_a"
+boom_f1 = boom_f0+48
         .here
 
 end_init

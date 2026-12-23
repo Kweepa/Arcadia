@@ -1,7 +1,7 @@
-# Arcadia Plus
+# Arcadia Remaster
 
 Arcadia for the unexpanded VIC-20 with five more waves, based on aliens from the Spectrum
-version. Run `arcadia-plus.prg` like the original: load it, then `RUN`.
+version. Run `arcadia-remaster.prg` like the original: load it, then `RUN`.
 
 ![The five new waves, with their first artwork](new-waves.png)
 
@@ -9,40 +9,51 @@ The levels, as set in `sprites.json` when this was written:
 
 | Level | Alien | Original level | Movement | Aliens | Bombs in round 1 |
 |---|---|---|---|---|---|
-| 1 | Darts | 1 | Left, sometimes dropping a row | 12 | yes |
-| 2 | Butterflies | 2 | Random jitter, often dropping | 8 | yes |
-| 3 | Lunar landers | new | Zigzag, 1 row down per column | 12 | yes |
-| 4 | Birds | 4 | Random steps in 8 directions | 8 | no |
-| 5 | Squares | 6 | Sideways, 3 rows down at each edge | 12 | yes |
-| 6 | Arches | 8 | Wander until above the ship, then dive | 12 | yes |
-| 7 | Capsules | new | 45-degree diagonals at half speed, bouncing off the sides | 12 | no |
-| 8 | Squid | new | 1-4 cells up, down, left or right, drifting downwards | 12 | yes |
-| 9 | Circles | new | Down, then left or right, then down... 1-8 cells each | 12 | yes |
-| 10 | Rings | 7 | Straight runs, turning clockwise | 8 | no |
-| 11 | Blocks | 5 | Diagonally down | 12 | no |
-| 12 | Pins | new | Zigzag, 2 rows down per column | 12 | no |
-| 13 | Crawlers | 3 | All together in one random direction, always sinking | 8 | no |
-
-To slow another alien to half speed, set its `SPEED_` line in `arcadia-plus.asm` to `SLOW`.
+| 1 | Darts | 1 | Left, sometimes dropping a row | 12 | 1 in 128 |
+| 2 | Butterflies | 2 | Random jitter, often dropping | 8 | 1 in 128 |
+| 3 | Lunar landers | new | Zigzag, 1 row down per column; half set off to the left, half to the right; 1 in 8 chance of turning early | 12 | 1 in 128 |
+| 4 | Birds | 4 | Random steps in 8 directions | 8 | none |
+| 5 | Squares | 6 | Sideways, 3 rows down at each edge | 12 | 1 in 32 |
+| 6 | Arches | 8 | Wander and drift down until above the ship, then dive | 12 | 1 in 32 |
+| 7 | Capsules | new | 45-degree diagonals at half speed, wrapping round the sides; sometimes an extra row down | 12 | 1 in 64 |
+| 8 | Squid | new | 1-4 cells up, down, left or right, drifting downwards | 12 | 1 in 128 |
+| 9 | Circles | new | Down, then left or right, then down... 1-8 cells each | 12 | 1 in 32 |
+| 10 | Rings | 7 | Straight runs, turning clockwise | 8 | none |
+| 11 | Blocks | 5 | Diagonally down | 9 | none |
+| 12 | Pins | new | Zigzag, 2 rows down per column | 12 | none |
+| 13 | Crawlers | 3 | All together in one random direction, always sinking | 8 | none |
 
 After level 13 the levels start again and the next round begins:
 
-| Round | Levels | Levels with bombs | Levels without bombs | Bomb speed |
-|---|---|---|---|---|
-| 1 | 1-13 | 1 in 128 | none | half |
-| 2 | 14-26 | 1 in 64 | 1 in 128 | half |
-| 3 | 27-39 | 1 in 32 | 1 in 64 | half |
-| 4 and later | 40 on | 1 in 32 | 1 in 32 | full, as in the original |
+| Round | Levels | Bombs per alien move | Bomb speed |
+|---|---|---|---|
+| 1 | 1-13 | as in the table above | half |
+| 2 | 14-26 | one step up | half |
+| 3 | 27-39 | two steps up | half |
+| 4 and later | 40 on | 1 in 32 | full, as in the original |
 
-The rates are the chance of a bomb each time an alien moves. "With" and "without" are as set
-for round 1 in the table above.
+The steps are none, 1 in 128, 1 in 64, 1 in 32, and stop there. So every alien is at 1 in 32
+by round 4. The rates are the chance of a bomb each time an alien moves.
 
 In the original every wave had 12 aliens and dropped bombs at 1 in 32, at full speed.
+
+## Controls
+
+The ship fires all the time, so there is no fire control.
+
+| Action | Joystick | Keys |
+|---|---|---|
+| Thrust | Fire button | Upper row: W E R T Y U I O P @ * up-arrow CTRL, also 1, F3, CRSR-DOWN, left-arrow |
+| Left | Left | C= left-SHIFT X V N , / |
+| Right | Right | SPACE Z C B M . right-SHIFT |
+
+Joystick up and the original's thrust keys (the middle row, Q, STOP and F1) do nothing.
 
 ## Starting on any level
 
 - **Title screen:** left / right (joystick or bottom-row keys) picks the level shown after
-  `L`. Any other key or fire starts. The choice is kept for the next game.
+  `L`. Fire or any other key starts, once you have let go of it from the last game. The choice
+  is kept for the next game.
 - **During play:** F7 skips to the next level.
 - **From the command line:** `python build.py --level 10` makes level 10 the default.
 - `python build.py --round 4` starts in round 4, to try the later bombs. It can be combined with
@@ -52,15 +63,20 @@ In the original every wave had 12 aliens and dropped bombs at 1 in 32, at full s
 Starting on a later level also gives the extra ships earned on the way (one each for levels
 5, 9 and 13).
 
-## Alien editor
+## Sprite editor
 
-Open `editor.html` in Chrome or Edge. The first time, it asks for this folder (`arcadia-plus`)
+Open `editor.html` in Chrome or Edge. The first time, it asks for this folder (`arcadia-remaster`)
 and for permission to save there. It remembers the folder, though the browser may ask you to
-allow it again. It shows all 13 aliens whole, as they appear in the game, with an animated
-preview in the game's colours.
+allow it again. It shows the player's images and all 13 aliens whole, as they appear in the
+game, with an animated preview in the game's colours.
 
 - **Save** writes `sprites.json`. Then `run.bat` builds the game and starts it in VICE, or
   `build.bat` just builds it. Both take options: `run.bat --level 10` starts on level 10.
+- **Ship** is 8 rows of ship and 4 rows of jets. The jets are drawn only while you thrust,
+  when the ship colour turns from blue to yellow. There are two jet frames, which change as
+  the ship moves sideways; the ship itself is the same in both.
+- **Explosion** is four 16x24 frames, played once in the order 1 2 1 2 1 2 3 4. **Spare ship** is the 8x8 image at the top
+  left. The player's images can't change size or number of frames.
 - Unsaved changes are kept in the browser. **Reload** goes back to the file.
 - Other browsers can't open folders: there, Save downloads a copy to put here yourself.
 - Any alien, original or new, can be 8 or 16 pixels wide and high, with 1, 2 or 4 frames. The
@@ -68,6 +84,8 @@ preview in the game's colours.
   sizes can have 4.
 - **Multicolour** gives black, red, orange and the alien's own colour, with pixels twice as
   wide. Switching it on or off converts the drawing and loses some detail.
+- **Speed** is normal or half. A half-speed alien moves half as often, so it also gets half as
+  many chances to drop a bomb. It enters, explodes and leaves at the normal speed.
 - **Aliens in wave** is 1 to 12. Fewer makes a level easier, especially where the aliens ram
   you more than they bomb you.
 - Drag an alien up or down the list on the left to change the order of the levels (with a
@@ -79,16 +97,16 @@ preview in the game's colours.
   Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S saves.
 
 The whole game must also fit in memory when packed. The build says how many bytes are left
-(about 200 now), and tells you if it is too big. Large, detailed aliens use the most.
+(only about 5 now), and tells you if it is too big. Large, detailed aliens use the most.
 
 `sprites.json` can be edited by hand too: `.` and `#` are off and on, and multicolour aliens
 use `.` black, `r` red, `#` alien colour, `o` orange. `python build.py --sprites FILE` builds
-from another file. The order of the aliens in the file is the order of the levels.
+from another file. A file without a `player` part gets the standard ship and explosion. The order of the aliens in the file is the order of the levels.
 
 ## Changing things
 
-The aliens' looks, order, numbers and bombs are set in the editor. For anything else, edit
-`arcadia-plus.asm`, then run `python build.py`. It needs only Python 3.
+The aliens' looks, order, numbers, speed and bombs are set in the editor. For anything else, edit
+`arcadia-remaster.asm`, then run `python build.py`. It needs only Python 3.
 
 | To change | Look for |
 |---|---|
@@ -98,6 +116,9 @@ The aliens' looks, order, numbers and bombs are set in the editor. For anything 
 | Zigzag width | `ZIG_LEN` (pins and landers share it) |
 | Length of circle and squid moves | the `and #$07` / `and #$03` near the end of `ai_circle` / `ai_squid` |
 | How often squid go up, down or sideways | `squid_dirs` |
+| How long aliens explode | `BOOM_STEPS` (4 is about half a second) |
+| Order of the explosion frames | `boom_lo` and `boom_hi` (change both) |
+| Title screen words | `title_text` |
 | Level length | `CLOCK_FRAMES` (12 is about 17 seconds) |
 
 ## How room was made
@@ -108,10 +129,11 @@ The aliens' looks, order, numbers and bombs are set in the editor. For anything 
 | 38 bytes of tables per wave | 8 bytes, plus shared 12-byte lists of start positions |
 | All alien images in the character set | 8 characters refilled for each wave; the freed space stores images |
 | Separate code and records for lasers and bombs | One shared table and drawing routine |
-| Four stored ship images | One stored, three made at start-up |
+| Four stored ship images | Two stored (one per jet frame), shifted at start-up |
+| 340 bytes of unpacker in the program | About 230, with a tighter packed format |
 | Table of screen line addresses | Calculated |
 
-About 270 bytes are still free in the main area (`build.py` prints the figure).
+Only a few bytes are still free in the main area (`build.py` prints the figure).
 
 ## Differences from the original game's eight waves
 
@@ -120,11 +142,23 @@ About 270 bytes are still free in the main area (`build.py` prints the figure).
 - Animation frames are staggered by position instead of randomly.
 - The order, bombs and wave sizes have changed, as listed at the top.
 - Arches have one frame. The original's second frame differed by a single flashing pixel.
+- The high score rises with your score once you pass it. The original updated it only after the game.
+- The ship explodes once, in eight steps using four larger frames, with one flash at the start. The original
+  repeated two frames and the flash until the aliens had left.
+- Aliens explode for about half a second, half as long as before.
+- Your shots pass through aliens that are already exploding, and can hit what is behind them.
+- The title screen has a logo, credits and a black border. The original only said PRESS ANY KEY there.
+- An exploding ship is always lost. In the original it was saved if the last alien went, or the
+  clock ran out, before the explosion ended.
+- Arches start across the whole width and drift down as they wander. In the original they waited
+  out of sight at the top until they were above the ship, so they all appeared there.
 - Rings start by moving down 1-8 rows, where they used to move down 3.
 - The timing of random numbers has shifted. In short test runs aliens dropped somewhat more
   bombs than before (155 against 123 over all eight waves), which may only be chance.
 
-Movement, controls and lives are otherwise the same. An alien still scores its level number.
+- The ship fires all the time and the fire button thrusts. Up does nothing.
+
+Movement and lives are otherwise the same. An alien still scores its level number.
 
 ## Testing
 
@@ -132,7 +166,8 @@ Tested in my own emulator. In VICE I have only checked that it loads and reaches
 screen; it has not been tried on a real VIC-20:
 
 - The eight original waves were compared with the original game for direction and rate of movement.
-- All 64 keys and the joystick give the same result as in the original.
+- All 64 keys and the joystick were compared with the original: left and right match, the
+  original's fire controls now thrust, and its thrust controls do nothing.
 - Every level was run to its end and through a lost ship; also clearing a wave, game over,
   level select, F7 and the release build.
 - Laser hits were checked against every alien size.
@@ -140,5 +175,5 @@ screen; it has not been tried on a real VIC-20:
   built and played on nine levels. With the busiest settings some frames take longer than
   one screen refresh, so the game can slow down slightly.
 
-`unpacker.asm` is the original game's own unpacker. `pack.py` is a new compressor for it.
+`unpacker.asm` and `pack.py` are new, and use a format like ZX0.
 The lettering in the picture is a stand-in for the Commodore character ROM.

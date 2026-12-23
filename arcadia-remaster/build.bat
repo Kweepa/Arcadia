@@ -1,5 +1,5 @@
 @echo off
-rem Builds arcadia-plus.prg from arcadia-plus.asm and sprites.json.
+rem Builds arcadia-remaster.prg from arcadia-remaster.asm and sprites.json.
 rem Options are passed on, for example: build.bat --level 10
 cd /d "%~dp0"
 python build.py %*
