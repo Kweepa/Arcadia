@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build ARCADIA REMASTER.
 
-usage: python build.py [--level N] [--round N] [--release] [--sprites FILE] [--out FILE]
+usage: python build.py [--debug] [--level N] [--round N] [--sprites FILE] [--out FILE]
 
-  --level N   start on level N by default (1-13)
-  --round N   start in round N (1-9); bombs get worse up to round 4
-  --release   leave out the debug keys (title-screen level select, F7 to skip)
+  --debug     add the debug keys (title-screen level select, F7 to skip) in place of the
+              logo and credits
+  --level N   start on level N by default (1-13); makes a debug build
+  --round N   start in round N (1-9), bombs get worse up to round 4; makes a debug build
 
 Alien artwork comes from sprites.json; edit it with editor.html.
 """
@@ -33,7 +34,7 @@ def wrap(image, start):
     if org + len(body) > 0x1e00: raise SystemExit('the packed program is %d bytes too long to load below the screen; use smaller aliens, fewer frames or simpler art' % (org + len(body) - 0x1e00))
     return bytes([org & 255, org >> 8]) + body, len(data)
 
-def build(level=1, debug=True, round=1, out=None, sprite_file=sprites.FILE):
+def build(level=1, debug=False, round=1, out=None, sprite_file=sprites.FILE):
     """build the program and return a short report"""
     out = out or os.path.join(HERE, 'arcadia-remaster.prg')
     syms, inc = sprites.to_asm(sprites.load(sprite_file))
@@ -47,8 +48,8 @@ def build(level=1, debug=True, round=1, out=None, sprite_file=sprites.FILE):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--level', type=int, default=1, choices=range(1, 14)); ap.add_argument('--round', type=int, default=1, choices=range(1, 10)); ap.add_argument('--release', action='store_true')
+    ap.add_argument('--level', type=int, choices=range(1, 14)); ap.add_argument('--round', type=int, choices=range(1, 10)); ap.add_argument('--debug', action='store_true')
     ap.add_argument('--out'); ap.add_argument('--sprites', default=sprites.FILE)
     a = ap.parse_args()
-    try: print(build(a.level, not a.release, a.round, a.out, a.sprites))
+    try: print(build(a.level or 1, bool(a.debug or a.level or a.round), a.round or 1, a.out, a.sprites))
     except (sprites.SpriteError, OSError) as e: raise SystemExit('error: %s' % e)

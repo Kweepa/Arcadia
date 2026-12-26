@@ -51,14 +51,18 @@ Joystick up and the original's thrust keys (the middle row, Q, STOP and F1) do n
 
 ## Starting on any level
 
+This needs a debug build: `run.bat --debug` (or `build.bat --debug`, or `python build.py --debug`).
+
 - **Title screen:** left / right (joystick or bottom-row keys) picks the level shown after
   `L`. Fire or any other key starts, once you have let go of it from the last game. The choice
   is kept for the next game.
 - **During play:** F7 skips to the next level.
-- **From the command line:** `python build.py --level 10` makes level 10 the default.
+- **From the command line:** `python build.py --level 10` makes a debug build with level 10 as the default.
 - `python build.py --round 4` starts in round 4, to try the later bombs. It can be combined with
   `--level`, and `run.bat` takes the same options.
-- `python build.py --release` leaves all of this out.
+- Without these options you get the normal build, which leaves all of this out and has the logo
+  and credits on the title screen. The debug build shows only the score lines there, which
+  makes room for the level select and F7. The normal build has less room in memory.
 
 Starting on a later level also gives the extra ships earned on the way (one each for levels
 5, 9 and 13).
@@ -97,7 +101,7 @@ game, with an animated preview in the game's colours.
   Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S saves.
 
 The whole game must also fit in memory when packed. The build says how many bytes are left
-(only about 5 now), and tells you if it is too big. Large, detailed aliens use the most.
+(about 23 now, or 102 in the debug build), and tells you if it is too big. Large, detailed aliens use the most.
 
 `sprites.json` can be edited by hand too: `.` and `#` are off and on, and multicolour aliens
 use `.` black, `r` red, `#` alien colour, `o` orange. `python build.py --sprites FILE` builds
@@ -119,6 +123,7 @@ The aliens' looks, order, numbers, speed and bombs are set in the editor. For an
 | How long aliens explode | `BOOM_STEPS` (4 is about half a second) |
 | Order of the explosion frames | `boom_lo` and `boom_hi` (change both) |
 | Title screen words | `title_text` |
+| Bonus for clearing a wave | `CLEAR_BONUS` |
 | Level length | `CLOCK_FRAMES` (12 is about 17 seconds) |
 
 ## How room was made
@@ -133,7 +138,7 @@ The aliens' looks, order, numbers, speed and bombs are set in the editor. For an
 | 340 bytes of unpacker in the program | About 230, with a tighter packed format |
 | Table of screen line addresses | Calculated |
 
-Only a few bytes are still free in the main area (`build.py` prints the figure).
+About 2 bytes are still free in the main area, or 120 in the debug build (`build.py` prints the figure).
 
 ## Differences from the original game's eight waves
 
@@ -145,13 +150,22 @@ Only a few bytes are still free in the main area (`build.py` prints the figure).
 - The high score rises with your score once you pass it. The original updated it only after the game.
 - The ship explodes once, in eight steps using four larger frames, with one flash at the start. The original
   repeated two frames and the flash until the aliens had left.
+- The screen shakes while the ship explodes.
+- Clearing a wave scores as much as ten more of its aliens. The original gave nothing.
+- Earning an extra ship makes a sound.
+- Your ship's explosion is drawn on top of the aliens and their explosions.
 - Aliens explode for about half a second, half as long as before.
 - Your shots pass through aliens that are already exploding, and can hit what is behind them.
-- The title screen has a logo, credits and a black border. The original only said PRESS ANY KEY there.
+- The title screen (release build) has a logo, credits and a black border. The original only said PRESS ANY KEY there.
 - An exploding ship is always lost. In the original it was saved if the last alien went, or the
   clock ran out, before the explosion ended.
 - Arches start across the whole width and drift down as they wander. In the original they waited
   out of sight at the top until they were above the ship, so they all appeared there.
+- The ship does not flicker. It is redrawn only while the TV beam is elsewhere (the timing is for
+  PAL), and your shots no longer erase a wing tip as they leave. A bomb can still hide part of
+  the ship just before it hits.
+- Waiting for the beam slows the busiest moments by about 2%.
+- Thrust and movement are no longer missed for a frame when the screen is busy.
 - Rings start by moving down 1-8 rows, where they used to move down 3.
 - The timing of random numbers has shifted. In short test runs aliens dropped somewhat more
   bombs than before (155 against 123 over all eight waves), which may only be chance.

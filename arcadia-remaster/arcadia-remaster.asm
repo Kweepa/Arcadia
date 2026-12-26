@@ -191,9 +191,16 @@ L01
         lda clock
         beq time_up
         lda aliens_left
-        beq new_wave
+        bne L02
+        ldy #CLEAR_BONUS                ; wave cleared: worth this many more aliens
+M38     jsr add_score
+        dey
+        bne M38
+        jmp new_wave
 L02     jsr show_status
         jmp main_loop
+
+CLEAR_BONUS = 10
 
 time_up
         lda #DIVE
@@ -294,10 +301,7 @@ L25     clc
         inc laser_state,x
         lda #$10
         sta snd_fire
-L09      lda #$00                        ; consume the controls
-        sta key_dir
-        sta key_up
-        inc clock_div
+L09      inc clock_div
         lda clock_div
         cmp #CLOCK_FRAMES
         bcc L10
@@ -310,8 +314,8 @@ L09      lda #$00                        ; consume the controls
         sbc #$01
         sta clock
         cld
-L10     lda V2_T1L                      ; acknowledge
-        rts
+L10     lda V2_T1L                      ; acknowledge; last, so that a late frame is followed
+        rts                             ; by a gap for the main loop to read the controls
 
 ; The explosion plays once, 8 steps of 8 game frames each.  Its four 16x24 images are shown
 ; in the order given by boom_lo / boom_hi.  Then the ship is gone (dying stays at $40) and
@@ -348,6 +352,10 @@ M03      nop
         sta SCRCOL
 L119    lda #$80
         sta snd_death
+        lda dying                       ; shake the screen: 4 lines up and back every
+        and #$02                        ; 2 frames, ending where it belongs
+        eor #$16
+        sta VIC+1
         lda dying
         lsr a
         lsr a
@@ -368,7 +376,7 @@ M34     lda (ptr_img),y
         sta colour
         lda #C_SHIP
         ldy #$02
-        bne ship_cells
+        jmp ship_cells
 L116    jsr clear_ship
         lda #$FF
         sta ship_x                      ; nothing can hit it here
@@ -387,6 +395,13 @@ move_ship
         ora key_up
         sta ship_moved
         beq draw_ship
+L21     lda ship_y                     ; redrawing blanks the ship for a moment, so wait if
+        lsr a                           ; the TV beam is on it or about to reach it
+        adc #30
+        sec
+        sbc RASTER                      ; (counts every other line)
+        cmp #38
+        bcc L21
         jsr clear_ship
         ldx key_dir
         beq L15
@@ -595,7 +610,15 @@ put_shot
         jsr xy_to_cell
         jsr cell_addr
         ldy #$00
-        jmp put_cell
+        lda (ptr_scr),y
+        beq L22                         ; empty cell
+        cmp #C_SHOT
+        bcs L22
+        cpx #$02                        ; the ship: only bombs may cover it...
+        bcc L33
+        lda chr                         ; ...and they do not erase it
+        beq L33
+L22     jmp put_cell
 
 drop_bomb                               ; a chance of 1 in w_bombs+1 per call
         lda w_bombs
@@ -675,13 +698,23 @@ L34     sta ptr_scr+1
         sta ptr_col
         rts
 
+alien_cell                              ; put_cell, but behind the exploding ship
+        lda dying
+        beq put_cell
+        lda (ptr_scr),y
+        beq put_cell
+        cmp #C_SHOT
+        bcs put_cell
+        lda chr                         ; a ship cell: leave it, just step chr
+        bne L120
+        rts
 put_cell                                ; chr at (ptr),y; chr + 1 unless erasing
         lda chr
         sta (ptr_scr),y
         beq L35
-        inc chr
         lda colour
         sta (ptr_col),y
+L120    inc chr
 L35     rts
 
 ;------------------------------------------------------------------------------
@@ -875,12 +908,12 @@ put_alien                               ; 1x1, 2x1, 1x2 or 2x2 cells
         beq L56
         jsr L56
         ldy #$10
-L56     jsr put_cell
+L56     jsr alien_cell
         lda w_type
         and #WIDE
         beq L57
         iny
-        jmp put_cell
+        jmp alien_cell
 L57     rts
 
 laser_hits                              ; laser Y against alien X, by cell
@@ -1351,17 +1384,20 @@ L85     ldx #tab_right-keytab+7
         dex
         stx V2_DDRB
         and #$80
-        bne L88
+        beq L86
+        lda #$00
+        beq L87
 L86     lda #$01
 L87     sta key_dir
-L88     ldx #tab_thrust-keytab+7        ; the original's fire keys and button
+        ldx #tab_thrust-keytab+7        ; the original's fire keys and button
         jsr scan_keys
         bcs L92
         lda V1_PA
         and #$20
-        bne L89
+        eor #$20
+        beq L91
 L92     lda #$FF
-        sta key_up
+L91     sta key_up
 L89     rts
 
 scan_keys                               ; carry set if a key of the 8-byte mask is down
@@ -1491,7 +1527,7 @@ M33     dey
         dex
         bne M33
         jmp M32
-        .endif
+        .else                           ; no logo or credits in the debug build, to make room
 draw_title
         lda #$08                        ; black border, as the logo touches it
         sta SCRCOL
@@ -1538,6 +1574,7 @@ title_text
         .byte $15,$B2,$B3,$A0,$84,$85,$83,$A0,$B2,$B0,$B2,$B6   ; "23 DEC 2026"
         .byte $14,$31,$90,$92,$85,$93,$93,$A0,$86,$89,$92,$85   ; "PRESS FIRE"
         .byte $00
+        .endif
 boom_f2                                 ; explosion images 2-3 stay here
         .include "boom_b"
 boom_f3 = boom_f2+48
@@ -1741,6 +1778,8 @@ M29     lda hiscore,x
         sta next_extra
         cld
         inc lives
+        lda #$60                        ; sound for the extra ship
+        sta snd_burst
 show_level
         ldy #$15
         lda level
@@ -1766,7 +1805,10 @@ title
         jsr set_level
         .endif
         jsr show_status
+        .if DEBUG
+        .else
         jsr draw_title
+        .endif
 M35     jsr any_key                     ; fire may still be held from the last game
         bne M35
 M32     jsr any_key
